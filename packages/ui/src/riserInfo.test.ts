@@ -265,10 +265,24 @@ describe('riserFlowText and flowTailOf', () => {
     expect(riserFlowText(fileWith([riser]), riser, flow, [unknownSpan('l0', 'l1')]).text).toBe('No arrows yet: no source level.');
   });
 
-  it('gives no source level for an at-most group even when a warning names another reason', () => {
+  it('gives the more-than-one-open-end line and its note for an at-most group even when a warning names another reason', () => {
     const riser = makeRiser('1', [member(0), member(1)]);
     const flow = flowOf([spanOf('l0', 'l1')], { state: 'unknown', atMost: true }, ['Riser Supply air riser 1 is part of a loop.']);
-    expect(riserFlowText(fileWith([riser]), riser, flow, [unknownSpan('l0', 'l1')]).text).toBe('No arrows yet: no source level.');
+    expect(riserFlowText(fileWith([riser]), riser, flow, [unknownSpan('l0', 'l1')])).toEqual({
+      text: 'No arrows yet: more than one open end and no source level.',
+      byHand: false,
+      notes: ['A network with one open end gets an arrow, marked inferred. With more than one open end the app cannot guess.'],
+    });
+  });
+
+  it('keeps no source level for a group with no open end and no source', () => {
+    const riser = makeRiser('1', [member(0), member(1)]);
+    const flow = flowOf([spanOf('l0', 'l1')], { state: 'unknown' });
+    expect(riserFlowText(fileWith([riser]), riser, flow, [unknownSpan('l0', 'l1')])).toEqual({
+      text: 'No arrows yet: no source level.',
+      byHand: false,
+      notes: [],
+    });
   });
 
   it('gives the more-than-one-source reason of the unknown group', () => {
@@ -300,6 +314,79 @@ describe('riserFlowText and flowTailOf', () => {
       'Direction set by hand: Down. The arrows do not use it.',
       'Some rings use arrows set by hand. The diagram shows the flow solve.',
     ]);
+  });
+
+  describe('a group whose direction comes from its only open end', () => {
+    const CHECK_NOTE = 'Check the direction. A dead end or an unfinished network also has one open end. The arrows with an empty head show this guess.';
+    const SET_BY_HAND_NOTE = 'To confirm or change it, click Set by hand and choose a source level.';
+    const SELECT_NOTE = 'To confirm or change it, choose a level in the list "Source level".';
+    const openEnd = flowOf([spanOf('l0', 'l1')], { sourceLevelId: 'l0', sourceKind: 'openEnd' });
+
+    it('says inferred from the only open end with the two notes', () => {
+      const riser = makeRiser('1', [member(0), member(1)]);
+      expect(riserFlowText(fileWith([riser]), riser, openEnd, [upSpan('l0', 'l1')])).toEqual({
+        text: 'Away from Basement · inferred from the only open end',
+        byHand: false,
+        notes: [CHECK_NOTE, SET_BY_HAND_NOTE],
+      });
+    });
+
+    it('names the list Source level in the second note when the selects are shown', () => {
+      const riser = makeRiser('1', [member(0), member(1)]);
+      expect(riserFlowText(fileWith([riser]), riser, openEnd, [upSpan('l0', 'l1')], { selectsShown: true }).notes).toEqual([
+        CHECK_NOTE,
+        SELECT_NOTE,
+      ]);
+    });
+
+    it('gives the toward sense for a return riser', () => {
+      const riser = makeRiser('1', [member(0), member(1)], { networkType: returnType });
+      expect(riserFlowText(fileWith([riser]), riser, openEnd, [upSpan('l0', 'l1')]).text).toBe(
+        'Toward Basement · inferred from the only open end',
+      );
+    });
+
+    it('puts the inferred notes before the notes of a hand-set direction', () => {
+      const riser = makeRiser('1', [member(0), member(1)], { flow: 'up' });
+      expect(riserFlowText(fileWith([riser]), riser, openEnd, [upSpan('l0', 'l1')]).notes).toEqual([
+        CHECK_NOTE,
+        SET_BY_HAND_NOTE,
+        'Direction set by hand: Up. The arrows do not use it.',
+      ]);
+    });
+
+    it('gives the same-height text and no note when every span is unknown', () => {
+      const riser = makeRiser('1', [member(0), member(1)]);
+      expect(riserFlowText(fileWith([riser]), riser, openEnd, [unknownSpan('l0', 'l1')])).toEqual({
+        text: 'No arrows. The levels of this riser have the same height.',
+        byHand: false,
+        notes: [],
+      });
+    });
+
+    it('keeps the origin text and no inferred note for an equipment group and a hand-set group', () => {
+      const riser = makeRiser('1', [member(0), member(1)]);
+      const equipment = flowOf([spanOf('l0', 'l1')], { sourceLevelId: 'l0', sourceKind: 'equipment' });
+      expect(riserFlowText(fileWith([riser]), riser, equipment, [upSpan('l0', 'l1')])).toEqual({
+        text: 'Away from Basement · from the flow solve',
+        byHand: false,
+        notes: [],
+      });
+      const handset = flowOf([spanOf('l0', 'l1')], { sourceLevelId: 'l0', sourceKind: 'handset' });
+      const handRiser = makeRiser('1', [member(0), member(1)], { sourceLevelId: 'l0' });
+      expect(riserFlowText(fileWith([handRiser]), handRiser, handset, [upSpan('l0', 'l1')])).toEqual({
+        text: 'Away from Basement · Set by hand',
+        byHand: true,
+        notes: [],
+      });
+    });
+
+    it('gives the inferred tail for a supply riser and a return riser', () => {
+      const riser = makeRiser('1', [member(0), member(1)]);
+      expect(flowTailOf(fileWith([riser]), riser, openEnd, [upSpan('l0', 'l1')])).toBe(', flow away from Basement, inferred');
+      const ret = makeRiser('1', [member(0), member(1)], { networkType: returnType });
+      expect(flowTailOf(fileWith([ret]), ret, openEnd, [upSpan('l0', 'l1')])).toBe(', flow toward Basement, inferred');
+    });
   });
 
   it('gives no tail when the group has no source', () => {

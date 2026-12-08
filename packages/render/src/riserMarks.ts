@@ -15,6 +15,8 @@ export interface RiserMark {
   arrowColor?: string;
   /** Line pattern of the network type of the riser. Absent: solid. */
   arrowPattern?: LinePattern;
+  /** Set only when true: the arrows come from the only open end of the group (an inferred direction). The head is drawn empty. */
+  arrowsInferred?: true;
 }
 
 export interface RiserConflict { fittingId: string; fittingPt: Vec2; anchorPt: Vec2 }

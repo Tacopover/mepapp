@@ -241,6 +241,7 @@ export function PropertiesPanel({
             <input type="text" className={atMost ? 'mep-field-wide' : undefined} title={atMost ? capacityText : undefined} value={capacityText} disabled />
           </div>
           {hint && <p className="mep-hint" data-testid="props-at-most-hint">{hint}</p>}
+          {selectedSegment.solvedDirectionInferred && <p className="mep-hint" data-testid="props-direction-inferred-hint">Inferred from the only open end. Check the direction in Manage Buildings, tab Risers.</p>}
           {segmentRiserHint && <p className="mep-hint" data-testid="props-segment-riser-hint">{segmentRiserHint}</p>}
           <div className="mep-field-row">
             <label>Network Type</label>

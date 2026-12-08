@@ -1389,6 +1389,85 @@ describe('solveFlow — direction from one open end (B9-T01)', () => {
 
     expect(withFlag.segmentDirection).toEqual(withoutFlag.segmentDirection);
   });
+
+  it('marks the direction as inferred with one open end (Example 4a)', () => {
+    const segments = [
+      segment('s1', { kind: 'port', elementId: 'Tm1', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s2', { kind: 'port', elementId: 'Tm2', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s3', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O' }),
+    ];
+    const fittings = [fitting('T'), fitting('O')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm1: 60, Tm2: 40 }, { highestWhenNoSource: true }));
+
+    expect(result.directionInferred).toBe(true);
+  });
+
+  it('marks the direction as inferred when the one open end is beyond a riser fitting (Example 3, levels 0 and 2)', () => {
+    const segments0 = [segment('a0', { kind: 'port', elementId: 'Tm0', portId: 'p1' }, { kind: 'fitting', fittingId: 'RF0' })];
+    const level0 = solveFlow(inputOf(segments0, [fitting('RF0')], { Tm0: 100 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF0']),
+      riserSides: { RF0: [{ demand: 50, openEnds: 1 }] },
+    }));
+    expect(level0.directionInferred).toBe(true);
+
+    const segments2 = [segment('c2', { kind: 'port', elementId: 'Tm2', portId: 'p1' }, { kind: 'fitting', fittingId: 'RF2' })];
+    const level2 = solveFlow(inputOf(segments2, [fitting('RF2')], { Tm2: 50 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF2']),
+      riserSides: { RF2: [{ demand: 100, openEnds: 1 }] },
+    }));
+    expect(level2.directionInferred).toBe(true);
+  });
+
+  it('has no inferred mark with two open ends (Example 1)', () => {
+    const { segments, fittings } = example1Of('O1', 'O2');
+    const result = solveFlow(inputOf(segments, fittings, { Tm: 100 }, { highestWhenNoSource: true }));
+
+    expect('directionInferred' in result).toBe(false);
+  });
+
+  it('has no inferred mark when the network has an equipment source (Example 1b)', () => {
+    const segments = [
+      segment('main', { kind: 'port', elementId: 'Tm', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s1', { kind: 'fitting', fittingId: 'T' }, { kind: 'port', elementId: 'E', portId: 'p1' }),
+      segment('s2', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O2' }),
+    ];
+    const fittings = [fitting('T'), fitting('O2')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm: 100 }, { highestWhenNoSource: true, elementCategories: { E: 'equipment' } }));
+
+    expect('directionInferred' in result).toBe(false);
+  });
+
+  it('has no inferred mark when a marked riser fitting has no entry in riserSides', () => {
+    const segments = [
+      segment('m1', { kind: 'port', elementId: 'Tm', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('m2', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O' }),
+      segment('m3', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'RF' }),
+    ];
+    const fittings = [fitting('T'), fitting('O'), fitting('RF')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm: 100 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF']),
+      riserDemand: { RF: 30 },
+    }));
+
+    expect(result.segmentDirection).toEqual({ m1: null, m2: null, m3: null });
+    expect('directionInferred' in result).toBe(false);
+  });
+
+  it('has no inferred mark for a loop', () => {
+    const segments = [
+      segment('l1', { kind: 'fitting', fittingId: 'A' }, { kind: 'fitting', fittingId: 'B' }),
+      segment('l2', { kind: 'fitting', fittingId: 'B' }, { kind: 'fitting', fittingId: 'C' }),
+      segment('l3', { kind: 'fitting', fittingId: 'C' }, { kind: 'fitting', fittingId: 'A' }),
+    ];
+    const fittings = [fitting('A'), fitting('B'), fitting('C')];
+    const result = solveFlow(inputOf(segments, fittings, {}, { highestWhenNoSource: true }));
+
+    expect(result.noSource).toBe('loop');
+    expect('directionInferred' in result).toBe(false);
+  });
 });
 
 describe('solveFlow — sides of riser fittings', () => {

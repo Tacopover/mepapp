@@ -26,7 +26,7 @@ export function riserNetworkTypeLookup(liveTypes: readonly NetworkType[]): (rise
   return (riser) => byId.get(riser.networkTypeId) ?? riser.networkType;
 }
 
-/** A copy of `marks` where each mark of a ring that has an arrow pair (pictogram not null) gets `arrows` (the pair), `arrowColor` (type.color) and `arrowPattern` (type.linePattern). The member of a mark is found by `riserId`, `fittingId` and the id of `sheet`; its ring by `member.levelId`. A mark with no riser, no member on `sheet`, no ring (level not in file.levels) or the pair (none, none) is copied unchanged (no arrows keys). `flow` null uses EMPTY_FLOW. The input map and the input marks are not changed. The flow sense is read from riser.networkType only; the live types give color and pattern. */
+/** A copy of `marks` where each mark of a ring that has an arrow pair (pictogram not null) gets `arrows` (the pair), `arrowColor` (type.color) and `arrowPattern` (type.linePattern), and `arrowsInferred` (true) only when the ring is inferred from the only open end. The member of a mark is found by `riserId`, `fittingId` and the id of `sheet`; its ring by `member.levelId`. A mark with no riser, no member on `sheet`, no ring (level not in file.levels) or the pair (none, none) is copied unchanged (no arrows keys). `flow` null uses EMPTY_FLOW. The input map and the input marks are not changed. The flow sense is read from riser.networkType only; the live types give color and pattern. */
 export function withRiserArrows(marks: ReadonlyMap<string, RiserMark>, file: BuildingFile, sheet: BuildingSheet, flow: BuildingFlowResult | null, liveTypes: readonly NetworkType[]): Map<string, RiserMark> {
   const lookOf = riserNetworkTypeLookup(liveTypes);
   const arrows = riserRingArrows(file, flow ?? EMPTY_FLOW, (riser) => riser.networkType);
@@ -41,7 +41,7 @@ export function withRiserArrows(marks: ReadonlyMap<string, RiserMark>, file: Bui
       continue;
     }
     const look = lookOf(riser);
-    result.set(fittingId, { ...mark, arrows: { ...ring.pair }, arrowColor: look.color, arrowPattern: look.linePattern });
+    result.set(fittingId, { ...mark, arrows: { ...ring.pair }, arrowColor: look.color, arrowPattern: look.linePattern, ...(ring.inferred ? { arrowsInferred: true as const } : {}) });
   }
   return result;
 }

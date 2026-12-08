@@ -166,9 +166,9 @@ import { fittingContextIn, moveFittingInState, retagRunInState, riserConflictsIn
 import { riserSolveOptionsFor } from './riserFlowInputs.js';
 import { applyNetworkTypePatch, type NetworkTypePatch } from './networkTypePatch.js';
 import { flowArrowEnds, segmentFlowSense } from './flowArrow.js';
-import { sameKeys, solvedNoSourceOf, type SolvedNoSource } from './flowReadModel.js';
+import { sameKeys, solvedDirectionInferredOf, solvedNoSourceOf, type SolvedNoSource } from './flowReadModel.js';
 import { anchorAtPoint, visibleRiserAnchors, type RiserAnchor } from './riserAnchors.js';
-import { riserArrowShapes, riserArrowShaftPattern, RISER_ARROW_STYLE } from './riserArrowShapes.js';
+import { riserArrowShapes, riserArrowShaftPattern, RISER_ARROW_INFERRED_STYLE, RISER_ARROW_STYLE } from './riserArrowShapes.js';
 import { createFittingCommand } from './drawingCommands.js';
 import {
   addPanelAccessoryCommand,
@@ -460,6 +460,8 @@ export interface SegmentInfo {
   solvedCapacity: number | null;
   /** The network of this item has no source (from FlowResult.noSource of the last solve). 'highest': the number is the highest over all possible sources. 'loop': a loop kept the old rule. Absent otherwise. */
   solvedNoSource?: SolvedNoSource;
+  /** Set only when true: the flow overlay is shown, and the direction of this segment comes from the only open end of its network (FlowResult.directionInferred of the last solve) and the segment has a direction. */
+  solvedDirectionInferred?: true;
 }
 
 /** The Properties panel's read model for a single selected fitting — see getSelectedFittingInfo. */
@@ -1474,6 +1476,7 @@ export class SketchScene {
       lengthMm: calibration ? lengthPt / calibration.pageUnitsPerRealUnit : null,
       solvedCapacity: this.solvedCapacityOf(segment.id),
       ...this.solvedNoSourceField('segment', segment.id),
+      ...(this.doc.flowOverlayActive && solvedDirectionInferredOf(this.doc.lastFlowResult, segment.id) ? { solvedDirectionInferred: true as const } : {}),
     };
   }
 
@@ -3830,7 +3833,9 @@ export class SketchScene {
     if (selectedSegmentIds.length === 0) return;
     const relevantResults = results.filter((result) => selectedSegmentIds.some((id) => id in result.segmentCapacity));
     const arrows = new Graphics();
+    const inferredHeads = new Graphics();
     let drewArrowhead = false;
+    let drewInferredHead = false;
 
     for (const result of relevantResults) {
       for (const [segmentId, capacity] of Object.entries(result.segmentCapacity)) {
@@ -3849,12 +3854,25 @@ export class SketchScene {
         if (ends) {
           const angle = Math.atan2(ends.to.y - ends.from.y, ends.to.x - ends.from.x);
 
-          for (const sign of [-1, 1]) {
-            const headAngle = angle + sign * ARROWHEAD_ANGLE_RAD;
-            arrows.moveTo(mid.x, mid.y);
-            arrows.lineTo(mid.x - FLOW_ARROWHEAD_LENGTH_PT * Math.cos(headAngle), mid.y - FLOW_ARROWHEAD_LENGTH_PT * Math.sin(headAngle));
+          if (result.directionInferred === true) {
+            const leftAngle = angle + ARROWHEAD_ANGLE_RAD;
+            const rightAngle = angle - ARROWHEAD_ANGLE_RAD;
+            inferredHeads
+              .moveTo(mid.x, mid.y)
+              .lineTo(mid.x - FLOW_ARROWHEAD_LENGTH_PT * Math.cos(leftAngle), mid.y - FLOW_ARROWHEAD_LENGTH_PT * Math.sin(leftAngle))
+              .lineTo(mid.x - FLOW_ARROWHEAD_LENGTH_PT * Math.cos(rightAngle), mid.y - FLOW_ARROWHEAD_LENGTH_PT * Math.sin(rightAngle))
+              .closePath()
+              .fill({ color: RISER_ARROW_INFERRED_STYLE.headFill, alpha: RISER_ARROW_INFERRED_STYLE.headFillAlpha })
+              .stroke({ width: 2, color: FLOW_LABEL_COLOR });
+            drewInferredHead = true;
+          } else {
+            for (const sign of [-1, 1]) {
+              const headAngle = angle + sign * ARROWHEAD_ANGLE_RAD;
+              arrows.moveTo(mid.x, mid.y);
+              arrows.lineTo(mid.x - FLOW_ARROWHEAD_LENGTH_PT * Math.cos(headAngle), mid.y - FLOW_ARROWHEAD_LENGTH_PT * Math.sin(headAngle));
+            }
+            drewArrowhead = true;
           }
-          drewArrowhead = true;
         }
 
         const text = new Text({ text: String(capacity), style: { fontSize: 11, fill: FLOW_LABEL_COLOR } });
@@ -3869,6 +3887,12 @@ export class SketchScene {
       this.doc.flowLabelLayer.addChild(arrows);
     } else {
       arrows.destroy();
+    }
+
+    if (drewInferredHead) {
+      this.doc.flowLabelLayer.addChild(inferredHeads);
+    } else {
+      inferredHeads.destroy();
     }
   }
 
@@ -6058,8 +6082,8 @@ export class SketchScene {
     };
   }
 
-  /** Draws the riser arrows of one ring on the overlay: the shaft with the line pattern, then a solid head. The arrows are in world pt, so they scale with the zoom. Nothing is drawn without a pair or without a color, or for the pair (none, none). */
-  private drawRiserArrows(arrows: RiserArrowPair | undefined, colorHex: string | undefined, linePattern: LinePattern | undefined, center: Vec2, ringRadius: number): void {
+  /** Draws the riser arrows of one ring on the overlay: the shaft with the line pattern, then a solid head. An inferred arrow (`inferred`) has an empty head with an outline in the arrow color. The arrows are in world pt, so they scale with the zoom. Nothing is drawn without a pair or without a color, or for the pair (none, none). */
+  private drawRiserArrows(arrows: RiserArrowPair | undefined, colorHex: string | undefined, linePattern: LinePattern | undefined, center: Vec2, ringRadius: number, inferred = false): void {
     if (!arrows || !colorHex) return;
     const shapes = riserArrowShapes(arrows, center, ringRadius);
     if (shapes.length === 0) return;
@@ -6069,7 +6093,17 @@ export class SketchScene {
       if (dash) this.strokeDashedPolyline([shape.shaftTail, shape.shaftEnd], RISER_ARROW_STYLE.shaftWidthPt, color, dash, this.overlay);
       else this.overlay.moveTo(shape.shaftTail.x, shape.shaftTail.y).lineTo(shape.shaftEnd.x, shape.shaftEnd.y).stroke({ width: RISER_ARROW_STYLE.shaftWidthPt, color });
       const { tip, baseA, baseB } = shape.head;
-      this.overlay.moveTo(tip.x, tip.y).lineTo(baseA.x, baseA.y).lineTo(baseB.x, baseB.y).closePath().fill({ color });
+      if (inferred) {
+        this.overlay
+          .moveTo(tip.x, tip.y)
+          .lineTo(baseA.x, baseA.y)
+          .lineTo(baseB.x, baseB.y)
+          .closePath()
+          .fill({ color: RISER_ARROW_INFERRED_STYLE.headFill, alpha: RISER_ARROW_INFERRED_STYLE.headFillAlpha })
+          .stroke({ width: RISER_ARROW_STYLE.shaftWidthPt, color, join: 'round' });
+      } else {
+        this.overlay.moveTo(tip.x, tip.y).lineTo(baseA.x, baseA.y).lineTo(baseB.x, baseB.y).closePath().fill({ color });
+      }
     }
   }
 
@@ -6298,7 +6332,7 @@ export class SketchScene {
       this.overlay
         .circle(fitting.position.x, fitting.position.y, ringRadius)
         .stroke({ width: 2.5 / this.world.scale.x, color: mark?.undecided ? RISER_UNDECIDED_COLOR : RISER_MARK_COLOR });
-      this.drawRiserArrows(mark?.arrows, mark?.arrowColor, mark?.arrowPattern, fitting.position, ringRadius);
+      this.drawRiserArrows(mark?.arrows, mark?.arrowColor, mark?.arrowPattern, fitting.position, ringRadius, mark?.arrowsInferred === true);
     }
     const visibleAnchors = this.getVisibleRiserAnchors();
     for (const anchor of visibleAnchors) {

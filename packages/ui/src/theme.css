@@ -6514,6 +6514,14 @@ button.mep-tree-arrow {
 .mep-rd-legend-arrow {
   fill: var(--muted);
 }
+.mep-rd-arrow--inferred {
+  paint-order: normal;
+}
+.mep-rd-legend-arrow--inferred {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 2px;
+}
 .mep-rd-legend {
   position: static;
   flex: none;

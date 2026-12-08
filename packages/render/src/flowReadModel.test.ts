@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowResult, Network } from '@mepapp/core';
-import { notOpenEndIdsFor, sameKeys, solvedNoSourceOf } from './flowReadModel.js';
+import { notOpenEndIdsFor, sameKeys, solvedDirectionInferredOf, solvedNoSourceOf } from './flowReadModel.js';
 
 function result(overrides: Partial<FlowResult>): FlowResult {
   return {
@@ -39,6 +39,32 @@ describe('solvedNoSourceOf', () => {
 
   it('gives undefined for a segment id asked as a fitting', () => {
     expect(solvedNoSourceOf([highest, plain], 'fitting', 's1')).toBeUndefined();
+  });
+});
+
+describe('solvedDirectionInferredOf', () => {
+  const inferred = result({ segmentCapacity: { s1: 10 }, segmentDirection: { s1: 'AtoB' }, directionInferred: true });
+  const inferredNoDirection = result({ segmentCapacity: { s2: 10 }, segmentDirection: { s2: null }, directionInferred: true });
+  const solved = result({ segmentCapacity: { s3: 10 }, segmentDirection: { s3: 'AtoB' } });
+
+  it('gives false when nothing was solved', () => {
+    expect(solvedDirectionInferredOf(null, 's1')).toBe(false);
+  });
+
+  it('gives true for a segment with a direction in an inferred network', () => {
+    expect(solvedDirectionInferredOf([inferred, solved], 's1')).toBe(true);
+  });
+
+  it('gives false for a segment with no direction in an inferred network', () => {
+    expect(solvedDirectionInferredOf([inferredNoDirection, solved], 's2')).toBe(false);
+  });
+
+  it('gives false for a segment in a network that is not inferred', () => {
+    expect(solvedDirectionInferredOf([inferred, solved], 's3')).toBe(false);
+  });
+
+  it('gives false for a segment in no result', () => {
+    expect(solvedDirectionInferredOf([inferred, solved], 'zz')).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RISER_ARROW_PICTOGRAMS, type RiserArrowPair, type Vec2 } from '@mepapp/core';
-import { RISER_ARROW_SHAFT_LENGTH_PT, RISER_ARROW_STYLE, riserArrowShaftPattern, riserArrowShapes, type RiserArrowShape } from './riserArrowShapes.js';
+import { RISER_ARROW_INFERRED_STYLE, RISER_ARROW_SHAFT_LENGTH_PT, RISER_ARROW_STYLE, riserArrowShaftPattern, riserArrowShapes, type RiserArrowShape } from './riserArrowShapes.js';
 
 const ORIGIN: Vec2 = { x: 0, y: 0 };
 
@@ -139,6 +139,11 @@ describe('riser arrow shapes', () => {
         }
       }
     }
+  });
+
+  it('gives the inferred head a white fill at 0.9 alpha', () => {
+    expect(RISER_ARROW_INFERRED_STYLE.headFill).toBe(0xffffff);
+    expect(RISER_ARROW_INFERRED_STYLE.headFillAlpha).toBe(0.9);
   });
 
   it('returns the shaft length as lengthPt minus headLengthPt', () => {

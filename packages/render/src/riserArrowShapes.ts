@@ -13,6 +13,12 @@ export const RISER_ARROW_STYLE = {
   angleDeg: 60,
 } as const;
 
+/** The head of an inferred arrow (a direction guessed from the only open end): a white fill and an outline in the color of the arrow, as wide as the shaft. */
+export const RISER_ARROW_INFERRED_STYLE = {
+  headFill: 0xffffff,
+  headFillAlpha: 0.9,
+} as const;
+
 export interface RiserArrowStyle {
   readonly lengthPt: number;
   readonly shaftWidthPt: number;

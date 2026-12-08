@@ -81,6 +81,8 @@ export interface RingArrowsView {
   /** riserPictogramOf(pair): 1 to 8, or null for (none, none). */
   pictogram: RiserPictogramNumber | null;
   handSet: boolean;
+  /** Set only when true: the pair is derived from the only open end (RiserRingArrows.inferred). */
+  inferred?: true;
 }
 
 /** The view of the ring of the fitting `fittingId` on the sheet `sheetId`. null when file or sheetId is null, when no riser has a member with that sheetId and fittingId, or when riserRingArrows has no entry for the level of that member (a level that is not in file.levels). The pair comes from `riserRingArrows(file, flow ?? EMPTY_FLOW, (riser) => riser.networkType)[riser.id]?.[member.levelId]` (pair, pictogram, handSet). */
@@ -91,14 +93,15 @@ export function ringArrowsViewOf(file: BuildingFile | null, sheetId: string | nu
     if (member === undefined) continue;
     const ring = riserRingArrows(file, flow ?? EMPTY_FLOW, (item) => item.networkType)[riser.id]?.[member.levelId];
     if (ring === undefined) return null;
-    return { riserId: riser.id, riserName: riser.name, levelId: member.levelId, pair: ring.pair, pictogram: ring.pictogram, handSet: ring.handSet };
+    return { riserId: riser.id, riserName: riser.name, levelId: member.levelId, pair: ring.pair, pictogram: ring.pictogram, handSet: ring.handSet, ...(ring.inferred === true ? { inferred: true as const } : {}) };
   }
   return null;
 }
 
-/** 'Set by hand' when view.handSet; else 'From the flow solve' when view.pictogram !== null; else 'None yet'. */
+/** 'Set by hand' when view.handSet; else 'Inferred' when view.inferred; else 'From the flow solve' when view.pictogram !== null; else 'None yet'. */
 export function arrowsValueText(view: RingArrowsView): string {
   if (view.handSet) return 'Set by hand';
+  if (view.inferred) return 'Inferred';
   if (view.pictogram !== null) return 'From the flow solve';
   return 'None yet';
 }

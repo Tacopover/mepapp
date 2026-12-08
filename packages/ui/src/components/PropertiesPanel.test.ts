@@ -111,6 +111,17 @@ describe('PropertiesPanel at most', () => {
     expect(html).not.toContain('props-at-most-hint');
   });
 
+  it('shows the direction hint for a segment whose direction is inferred from the only open end', () => {
+    const html = render({ selectedSegment: segment({ solvedDirectionInferred: true, solvedNoSource: undefined }) });
+    expect(html).toContain('data-testid="props-direction-inferred-hint"');
+    expect(hintOf(html, 'props-direction-inferred-hint')).toBe('Inferred from the only open end. Check the direction in Manage Buildings, tab Risers.');
+  });
+
+  it('shows no direction hint for a segment whose direction is not inferred', () => {
+    const html = render({ selectedSegment: segment({ solvedNoSource: undefined }) });
+    expect(html).not.toContain('props-direction-inferred-hint');
+  });
+
   it('gives the same source word for a fitting of a drain network', () => {
     const html = render({ selectedFitting: fitting(), fittingNetworkTypeId: 'sanitary-waste' });
     expect(html).toContain('value="at most 100"');

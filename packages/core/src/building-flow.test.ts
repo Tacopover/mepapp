@@ -1172,8 +1172,8 @@ describe('solveBuildingFlow from one open end (B9-T01)', () => {
     const [m0, m1] = result.risers.R!.members;
     expect(m0).toMatchObject({ role: 'open', demandBeyond: 0, sides: [{ demand: 0, openEnds: 1 }] });
     expect(m1).toMatchObject({ role: 'open', demandBeyond: 150, sides: [{ demand: 150, openEnds: 0 }] });
-    expect(riserSpanDirections(file, result, supplyOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'down' }]);
-    expect(riserSpanDirections(file, result, returnOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'up' }]);
+    expect(riserSpanDirections(file, result, supplyOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'down', inferred: true }]);
+    expect(riserSpanDirections(file, result, returnOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'up', inferred: true }]);
   });
 
   it('a riser of two levels with the open end on the lower level makes that level the source', () => {
@@ -1185,8 +1185,8 @@ describe('solveBuildingFlow from one open end (B9-T01)', () => {
     const result = solveBuildingFlow(file, summaries);
     expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l0', sourceKind: 'openEnd' });
     expect(result.risers.R!.spans[0]).toMatchObject({ capacity: 150, towardSource: 'from' });
-    expect(riserSpanDirections(file, result, supplyOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'up' }]);
-    expect(riserSpanDirections(file, result, returnOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'down' }]);
+    expect(riserSpanDirections(file, result, supplyOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'up', inferred: true }]);
+    expect(riserSpanDirections(file, result, returnOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'down', inferred: true }]);
   });
 
   it('an open end on the middle level points the spans away from it', () => {

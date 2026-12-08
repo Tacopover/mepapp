@@ -233,8 +233,10 @@ export interface DiagramSpanArrow {
   /** The middle between the two dot centres of the span, rounded to 1 decimal. */
   yPx: number;
   direction: 'up' | 'down';
-  /** `Flow goes up: Level 0 to Level 1` (flow order: the level where the flow starts, then the level where it ends). `Flow goes down: Level 2 to Level 1`. */
+  /** `Flow goes up: Level 0 to Level 1` (flow order: the level where the flow starts, then the level where it ends). `Flow goes down: Level 2 to Level 1`. Ends with ` (inferred)` when inferred. */
   title: string;
+  /** Set only when true: the direction comes from the only open end (RiserSpanArrow.inferred). */
+  inferred?: true;
 }
 
 /** One entry for each span whose direction is 'up' or 'down', lane by lane (order of lanes.lanes), spans in the order of directions[riserId]. A lane with no entry in `directions` gives none. A span is skipped when one of its two levels is not a dot of the lane (levelId of lane.dots) or not in layout.levels. Never reads span state: 'unknown' gives nothing. */
@@ -253,6 +255,7 @@ export function layoutSpanArrows(
       const lowerDot = lane.dots.find((dot) => dot.levelId === span.fromLevelId);
       const upperDot = lane.dots.find((dot) => dot.levelId === span.toLevelId);
       if (!lower || !upper || !lowerDot || !upperDot) continue;
+      const suffix = span.inferred === true ? ' (inferred)' : '';
       arrows.push({
         riserId: lane.riserId,
         key: `${lane.riserId}|${span.fromLevelId}|${span.toLevelId}`,
@@ -261,8 +264,9 @@ export function layoutSpanArrows(
         direction: span.direction,
         title:
           span.direction === 'up'
-            ? `Flow goes up: ${lower.name} to ${upper.name}`
-            : `Flow goes down: ${upper.name} to ${lower.name}`,
+            ? `Flow goes up: ${lower.name} to ${upper.name}${suffix}`
+            : `Flow goes down: ${upper.name} to ${lower.name}${suffix}`,
+        ...(span.inferred === true ? { inferred: true as const } : {}),
       });
     }
   }

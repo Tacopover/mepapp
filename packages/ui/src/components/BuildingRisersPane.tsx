@@ -441,7 +441,8 @@ export function BuildingRisersPane(props: BuildingRisersPaneProps): JSX.Element 
   }
 
   const riser = selected;
-  const flow = riser === null ? null : riserFlowText(file, riser, buildingFlow, spanDirections[riser.id] ?? []);
+  const selectsShownNow = riser !== null && (riser.flow !== 'unknown' || riser.sourceLevelId !== undefined || handOpen);
+  const flow = riser === null ? null : riserFlowText(file, riser, buildingFlow, spanDirections[riser.id] ?? [], { selectsShown: selectsShownNow });
   const solvedFlow = riser === null ? undefined : derived[riser.id]?.flow;
   const flowValue: string =
     riser === null

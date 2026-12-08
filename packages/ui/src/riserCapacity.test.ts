@@ -548,6 +548,7 @@ describe('fittingRiserLinesOf', () => {
       loop: false,
       noUnit: true,
       atMost: false,
+      inferred: false,
     };
     const lines = fittingRiserLinesOf(view, 'R1');
     expect(lines?.tag).toBe('Not a design flow');
@@ -573,6 +574,7 @@ describe('fittingRiserLinesOf', () => {
       loop: false,
       noUnit: false,
       atMost: false,
+      inferred: false,
     };
     const lines = fittingRiserLinesOf(view, 'R1');
     expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'not known yet (a level has no data)', title: 'Main level: not known yet (a level has no data)' });
@@ -598,6 +600,7 @@ describe('fittingRiserLinesOf', () => {
       loop: false,
       noUnit: false,
       atMost: false,
+      inferred: false,
     };
     const lines = fittingRiserLinesOf(view, 'R1');
     expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'not known yet (no source level)', title: 'Main level: not known yet (no source level)' });
@@ -622,6 +625,7 @@ describe('fittingRiserLinesOf', () => {
       loop: false,
       noUnit: false,
       atMost: false,
+      inferred: false,
     };
     const lines = fittingRiserLinesOf(view, 'R1');
     expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'not known yet (more than one source level)', title: 'Main level: not known yet (more than one source level)' });
@@ -684,7 +688,7 @@ describe('capacityNumberText with atMost', () => {
 });
 
 describe('riser views with no source level', () => {
-  const AT_MOST_HINT_1_TEXT = 'No source level yet. Each span shows the largest flow for any source position.';
+  const AT_MOST_HINT_1_TEXT = 'No source level yet: the network has more than one open end. Each span shows the largest flow for any source position.';
   const AT_MOST_HINT_2_TEXT = 'Numbers show different source positions. They do not add up at a fitting. An empty capacity counts as 0.';
   const AT_MOST_HINT_3_TEXT = 'Place source equipment on a level, or click Set by hand and choose a main level.';
   const AT_MOST_SELECT_TEXT = 'Place source equipment on a level, or choose a main level in the list "Source level".';
@@ -754,7 +758,7 @@ describe('riser views with no source level', () => {
     expect(view.hints).toEqual([AT_MOST_HINT_1_TEXT, AT_MOST_HINT_2_TEXT, AT_MOST_HINT_3_TEXT, NO_UNIT_TEXT]);
   });
 
-  it('gives a plain main line and no hint for a group with one open end', () => {
+  it('gives an inferred main line and no hint in the capacity block for a group with one open end', () => {
     const riser = riserOf('R1', [memberOf(0), memberOf(1), memberOf(2)]);
     const file = fileWith([riser]);
     const summaries = summariesOf(
@@ -768,14 +772,31 @@ describe('riser views with no source level', () => {
     expect(flow.groups[0]!.atMost).toBeUndefined();
     const view = capacityViewOf(file, riser, flow);
     expect(view.atMost).toBe(false);
-    expect(view.mainValue).toBe('Level 0');
-    expect(view.mainLine).toBe('Main level: Level 0');
+    expect(view.inferred).toBe(true);
+    expect(view.mainValue).toBe('Level 0 (inferred)');
+    expect(view.mainLine).toBe('Main level: Level 0 (inferred)');
     expect(view.rows.map((row) => row.valueText)).toEqual(['650 m³/h', '150 m³/h']);
     expect(view.rows.some((row) => row.valueText.includes('at most') || row.valueText.includes('at least'))).toBe(false);
     expect(view.hints).toEqual([]);
     const lines = fittingRiserLinesOf(view, 'R1');
-    expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'Level 0', title: 'Main level: Level 0' });
-    expect(lines?.hints).toEqual([]);
+    expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'Level 0 (inferred)', title: 'Main level: Level 0 (inferred)' });
+    expect(lines?.hints).toEqual(['Inferred from the only open end. Check the direction in Manage Buildings, tab Risers.']);
+  });
+
+  it('gives inferred false and no extra hint for a group with equipment on one level', () => {
+    const riser = riserOf('R1', [memberOf(0), memberOf(1), memberOf(2)]);
+    const file = fileWith([riser]);
+    const summaries = summariesOf(
+      summaryOf('p0', [entryWith(['f'], 100, 0, true)]),
+      summaryOf('p1', [entryWith(['f'], 500, 0)]),
+      summaryOf('p2', [entryWith(['f'], 150, 0)]),
+    );
+    const flow = solveBuildingFlow(file, summaries);
+    expect(flow.groups[0]).toMatchObject({ sourceLevelId: 'l0', sourceKind: 'equipment' });
+    const view = capacityViewOf(file, riser, flow);
+    expect(view.inferred).toBe(false);
+    expect(view.mainLine).toBe('Main level: Level 0');
+    expect(fittingRiserLinesOf(view, 'R1')?.hints).toEqual([]);
   });
 
   it('gives the at-most main level row and the at-most hint in the riser block', () => {
@@ -833,6 +854,7 @@ describe('riser views with no source level', () => {
       loop: false,
       noUnit: false,
       atMost: false,
+      inferred: false,
     };
     expect(view).toEqual(expected);
   });

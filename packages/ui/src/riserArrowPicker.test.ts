@@ -182,6 +182,32 @@ describe('ringArrowsViewOf', () => {
     expect(ringArrowsViewOf(file, 's1', 'rf', null)).toMatchObject({ pictogram: 4, handSet: true });
     expect(ringArrowsViewOf(file, 's0', 'rf', null)).toMatchObject({ pair: { below: 'none', above: 'none' }, pictogram: null, handSet: false });
   });
+
+  it('marks the ring inferred when the riser group has the only open end as its source', () => {
+    const file = fileWith([riserOf('r1', 'R1')]);
+    const flow = supplyFromL0();
+    const inferredFlow: BuildingFlowResult = { ...flow, groups: [{ ...flow.groups[0]!, sourceKind: 'openEnd' }] };
+    expect(ringArrowsViewOf(file, 's0', 'rf', inferredFlow)).toEqual({
+      riserId: 'r1',
+      riserName: 'R1',
+      levelId: 'l0',
+      pair: { below: 'none', above: 'up' },
+      pictogram: 2,
+      handSet: false,
+      inferred: true,
+    });
+  });
+
+  it('does not mark a hand-set ring inferred, even in an open-end group', () => {
+    const members = [memberOf(0), { ...memberOf(1), arrows: { below: 'down' as const, above: 'down' as const } }, memberOf(2)];
+    const file = fileWith([riserOf('r1', 'R1', members)]);
+    const flow = supplyFromL0();
+    const inferredFlow: BuildingFlowResult = { ...flow, groups: [{ ...flow.groups[0]!, sourceKind: 'openEnd' }] };
+    const view = ringArrowsViewOf(file, 's1', 'rf', inferredFlow);
+    expect(view).toMatchObject({ handSet: true });
+    expect(view?.inferred).toBeUndefined();
+    expect(view && arrowsValueText(view)).toBe('Set by hand');
+  });
 });
 
 describe('arrowsValueText and chosenArrowId', () => {
@@ -191,6 +217,11 @@ describe('arrowsValueText and chosenArrowId', () => {
     expect(arrowsValueText({ ...base, pair: { below: 'down', above: 'down' }, pictogram: 4, handSet: true })).toBe('Set by hand');
     expect(arrowsValueText({ ...base, pair: { below: 'none', above: 'up' }, pictogram: 2, handSet: false })).toBe('From the flow solve');
     expect(arrowsValueText({ ...base, pair: { below: 'none', above: 'none' }, pictogram: null, handSet: false })).toBe('None yet');
+  });
+
+  it('gives Inferred for an inferred ring that is not set by hand, and Set by hand over it', () => {
+    expect(arrowsValueText({ ...base, pair: { below: 'none', above: 'up' }, pictogram: 2, handSet: false, inferred: true })).toBe('Inferred');
+    expect(arrowsValueText({ ...base, pair: { below: 'down', above: 'down' }, pictogram: 4, handSet: true, inferred: true })).toBe('Set by hand');
   });
 
   it('gives null when the ring is not set by hand', () => {

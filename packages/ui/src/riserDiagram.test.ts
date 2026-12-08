@@ -347,4 +347,26 @@ describe('layoutSpanArrows', () => {
     });
     expect(arrows.map((arrow) => arrow.riserId)).toEqual(['r1']);
   });
+
+  it('marks an inferred span with inferred true and the title suffix', () => {
+    const file = building(THREE_LEVELS, [stacked('r1', 'Supply air riser 1', SUPPLY, ['L0', 'L1', 'L2'])]);
+    const layout = layoutLevels(file.levels);
+    const arrows = layoutSpanArrows(layout, layoutRisers(file, layout, new Set(), new Set()), {
+      r1: [{ ...span('L0', 'L1', 'up'), inferred: true }, { ...span('L2', 'L1', 'down'), inferred: true }],
+    });
+    expect(arrows).toEqual([
+      { riserId: 'r1', key: 'r1|L0|L1', xPx: 44, yPx: 128, direction: 'up', title: 'Flow goes up: Level L0 to Level L1 (inferred)', inferred: true },
+      { riserId: 'r1', key: 'r1|L2|L1', xPx: 44, yPx: 64, direction: 'down', title: 'Flow goes down: Level L1 to Level L2 (inferred)', inferred: true },
+    ]);
+  });
+
+  it('gives no inferred key and the plain title for a span without the flag', () => {
+    const file = building(THREE_LEVELS, [stacked('r1', 'Supply air riser 1', SUPPLY, ['L0', 'L1'])]);
+    const layout = layoutLevels(file.levels);
+    const [arrow] = layoutSpanArrows(layout, layoutRisers(file, layout, new Set(), new Set()), {
+      r1: [span('L0', 'L1', 'up')],
+    });
+    expect(arrow?.title).toBe('Flow goes up: Level L0 to Level L1');
+    expect(arrow).not.toHaveProperty('inferred');
+  });
 });

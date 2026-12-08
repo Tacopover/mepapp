@@ -14,17 +14,24 @@ export interface RiserSpanArrow {
   fromLevelId: string;
   toLevelId: string;
   direction: RiserSpanDirection;
+  /** Set only when true: the direction comes from the only open end of the group (group.sourceKind is 'openEnd'). */
+  inferred?: true;
 }
 
 /** Gives the network type of a riser. The caller may pass the live type of the open drawing, else `riser.networkType`. Only `id` and `flowSense` are read. */
 export type RiserNetworkTypeOf = (riser: Riser) => Pick<NetworkType, 'id' | 'flowSense'>;
 
-/** The direction of each span of each riser, in the order of the spans of the flow result. A span is 'unknown' when its group has no sourceLevelId, when the span has no towardSource, or when the two ends have the same elevation. It never reads span.state or span.atMost. */
-export function riserSpanDirections(file: BuildingFile, flow: BuildingFlowResult, networkTypeOf: RiserNetworkTypeOf): Record<string, RiserSpanArrow[]> {
+function groupsByRiser(flow: BuildingFlowResult): Map<string, BuildingFlowGroup> {
   const groupOfRiser = new Map<string, BuildingFlowGroup>();
   for (const group of flow.groups) {
     for (const riserId of group.riserIds) groupOfRiser.set(riserId, group);
   }
+  return groupOfRiser;
+}
+
+/** The direction of each span of each riser, in the order of the spans of the flow result. A span is 'unknown' when its group has no sourceLevelId, when the span has no towardSource, or when the two ends have the same elevation. It never reads span.state or span.atMost. */
+export function riserSpanDirections(file: BuildingFile, flow: BuildingFlowResult, networkTypeOf: RiserNetworkTypeOf): Record<string, RiserSpanArrow[]> {
+  const groupOfRiser = groupsByRiser(flow);
   const elevationOf = new Map(file.levels.map((level) => [level.id, level.elevationMm]));
   const result: Record<string, RiserSpanArrow[]> = {};
   for (const riser of file.risers) {
@@ -40,7 +47,7 @@ export function riserSpanDirections(file: BuildingFile, flow: BuildingFlowResult
       if (toElevation === undefined || otherElevation === undefined || toElevation === otherElevation) {
         return { ...base, direction: 'unknown' };
       }
-      return { ...base, direction: toElevation > otherElevation ? 'up' : 'down' };
+      return { ...base, direction: toElevation > otherElevation ? 'up' : 'down', ...(group.sourceKind === 'openEnd' ? { inferred: true as const } : {}) };
     });
   }
   return result;
@@ -52,11 +59,14 @@ export interface RiserRingArrows {
   pictogram: RiserPictogramNumber | null;
   /** True when `pair` is `member.arrows` (set by hand). */
   handSet: boolean;
+  /** Set only when true: the pair is derived (not handSet), has a pictogram, and the group has sourceKind 'openEnd'. */
+  inferred?: true;
 }
 
 /** For each riser id: the arrows of each ring, keyed by the level id of the member. */
 export function riserRingArrows(file: BuildingFile, flow: BuildingFlowResult, networkTypeOf: RiserNetworkTypeOf): Record<string, Record<string, RiserRingArrows>> {
   const spanDirections = riserSpanDirections(file, flow, networkTypeOf);
+  const groupOfRiser = groupsByRiser(flow);
   const result: Record<string, Record<string, RiserRingArrows>> = {};
   for (const riser of file.risers) {
     const members = sortedMembers(file, riser);
@@ -71,7 +81,9 @@ export function riserRingArrows(file: BuildingFile, flow: BuildingFlowResult, ne
       const below = index > 0 ? directionOf(members[index - 1]!.member.levelId, member.levelId) : 'none';
       const above = index + 1 < members.length ? directionOf(member.levelId, members[index + 1]!.member.levelId) : 'none';
       const pair: RiserArrowPair = member.arrows ?? { below, above };
-      rings[member.levelId] = { pair, pictogram: riserPictogramOf(pair), handSet: member.arrows !== undefined };
+      const pictogram = riserPictogramOf(pair);
+      const inferred = member.arrows === undefined && pictogram !== null && groupOfRiser.get(riser.id)?.sourceKind === 'openEnd';
+      rings[member.levelId] = { pair, pictogram, handSet: member.arrows !== undefined, ...(inferred ? { inferred: true as const } : {}) };
     });
     result[riser.id] = rings;
   }

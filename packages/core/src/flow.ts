@@ -63,6 +63,8 @@ export interface FlowResult {
   riserCapacity?: number;
   /** The network has no source. 'highest': the highest rule gave the numbers (K is 2 or more). 'loop': a loop kept the old rule. Absent otherwise. */
   noSource?: 'highest' | 'loop';
+  /** Set only when true: the direction in segmentDirection comes from the only open end of the network (the highest rule with K = 1), not from a source. */
+  directionInferred?: true;
 }
 
 interface Edge {
@@ -213,13 +215,17 @@ export function solveFlow(input: FlowSolveInput): FlowResult {
             .filter(isMarked)
             .every((k) => input.riserSides !== undefined && Object.hasOwn(input.riserSides, k.slice('fitting:'.length)));
           const inNotOpenEnds = [...(input.notOpenEndIds ?? [])].some((id) => adjacency.has(`fitting:${id}`));
+          let inferred = false;
           if (highest.roots === 1 && sidesKnown && !inNotOpenEnds) {
             for (const segment of segments) {
               const sides = highest.sides[segment.id];
-              if (sides) segmentDirection[segment.id] = sides.a.roots > 0 ? 'BtoA' : 'AtoB';
+              if (sides) {
+                segmentDirection[segment.id] = sides.a.roots > 0 ? 'BtoA' : 'AtoB';
+                inferred = true;
+              }
             }
           }
-          const result: FlowResult = { segmentCapacity, fittingCapacity, resolved: true, totalCapacity: highest.total, segmentDirection };
+          const result: FlowResult = { segmentCapacity, fittingCapacity, resolved: true, totalCapacity: highest.total, segmentDirection, ...(inferred ? { directionInferred: true as const } : {}) };
           const withNoSource: FlowResult = highest.roots >= 2 ? { ...result, noSource: 'highest' } : result;
           const riserCapacity = sides.reduce((sum, s) => sum + s.side.demand, 0);
           return riserDemand !== undefined || input.riserSides !== undefined ? { ...withNoSource, riserCapacity } : withNoSource;

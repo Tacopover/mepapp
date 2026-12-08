@@ -12,6 +12,17 @@ export function solvedNoSourceOf(results: readonly FlowResult[] | null, kind: 's
   return undefined;
 }
 
+/** True when the network that holds the segment has an inferred direction (the last solve) and the segment has a direction. */
+export function solvedDirectionInferredOf(results: readonly FlowResult[] | null, segmentId: string): boolean {
+  if (!results) return false;
+  for (const result of results) {
+    if (segmentId in result.segmentCapacity) {
+      return result.directionInferred === true && (result.segmentDirection[segmentId] ?? null) !== null;
+    }
+  }
+  return false;
+}
+
 /** The marked fittings of the network that have no input. A riser fitting with no input is never an open end (D-B-102). Undefined when there is none. */
 export function notOpenEndIdsFor(network: Network, marks: ReadonlyMap<string, unknown>, inputs: ReadonlyMap<string, unknown>): ReadonlySet<string> | undefined {
   const ids = new Set<string>();

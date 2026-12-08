@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildingFile, BuildingLevel } from './building.js';
-import { solveBuildingFlow, type BuildingFlowResult } from './building-flow.js';
+import { solveBuildingFlow, type BuildingFlowGroup, type BuildingFlowResult } from './building-flow.js';
 import type { RiserFittingFlow } from './flow.js';
 import type { NetworkType } from './network.js';
 import type { Riser, RiserArrowDirection, RiserMember } from './riser.js';
@@ -192,14 +192,14 @@ describe('riserRingArrows with the solved flow', () => {
     const { file, summaries } = open([100, 0, 50], [0, 1, 0]);
     expect(solveBuildingFlow(file, summaries).groups[0]!.sourceLevelId).toBe('l1');
     expect(solvedRings(file, summaries).R).toEqual({
-      l0: ring('none', 'down', 5),
-      l1: ring('down', 'up', 7),
-      l2: ring('up', 'none', 3),
+      l0: { ...ring('none', 'down', 5), inferred: true },
+      l1: { ...ring('down', 'up', 7), inferred: true },
+      l2: { ...ring('up', 'none', 3), inferred: true },
     });
     expect(solvedRings(file, summaries, returnOf).R).toEqual({
-      l0: ring('none', 'up', 2),
-      l1: ring('up', 'down', 8),
-      l2: ring('down', 'none', 6),
+      l0: { ...ring('none', 'up', 2), inferred: true },
+      l1: { ...ring('up', 'down', 8), inferred: true },
+      l2: { ...ring('down', 'none', 6), inferred: true },
     });
   });
 
@@ -457,5 +457,80 @@ describe('riserSpanDirections', () => {
       { fromLevelId: 'l0', toLevelId: 'l1', direction: 'up' },
       { fromLevelId: 'l1', toLevelId: 'l2', direction: 'up' },
     ]);
+  });
+});
+
+describe('riser arrows inferred from one open end (B9-T02)', () => {
+  const twoLevelFile = () => fileWith([makeRiser('R', [member(0), member(1)])]);
+  const handMadeFlow = (sourceKind: BuildingFlowGroup['sourceKind'] | undefined, unknownSpan = false): BuildingFlowResult => ({
+    risers: {
+      R: {
+        spans: [
+          {
+            riserId: 'R',
+            fromLevelId: 'l0',
+            toLevelId: 'l1',
+            fromFittingId: 'f',
+            toFittingId: 'f',
+            capacity: 100,
+            state: 'ok',
+            complete: true,
+            towardSource: unknownSpan ? undefined : 'from',
+          },
+        ],
+        members: [],
+      },
+    },
+    groups: [{ riserIds: ['R'], total: 100, complete: true, state: 'ok', sourceLevelId: 'l0', sourceKind }],
+    warnings: [],
+  });
+
+  it('marks the spans and the rings inferred when the group has the open end as its source', () => {
+    const file = twoLevelFile();
+    const flow = handMadeFlow('openEnd');
+    expect(riserSpanDirections(file, flow, supplyOf).R).toEqual([
+      { fromLevelId: 'l0', toLevelId: 'l1', direction: 'up', inferred: true },
+    ]);
+    expect(riserRingArrows(file, flow, supplyOf).R).toEqual({
+      l0: { pair: { below: 'none', above: 'up' }, pictogram: 2, handSet: false, inferred: true },
+      l1: { pair: { below: 'up', above: 'none' }, pictogram: 3, handSet: false, inferred: true },
+    });
+  });
+
+  it('gives no inferred key for an equipment or a hand-set source', () => {
+    const file = twoLevelFile();
+    for (const sourceKind of ['equipment', 'handset'] as const) {
+      const flow = handMadeFlow(sourceKind);
+      const span = riserSpanDirections(file, flow, supplyOf).R![0]!;
+      expect(span.direction).toBe('up');
+      expect(span).not.toHaveProperty('inferred');
+      const rings = riserRingArrows(file, flow, supplyOf).R!;
+      expect(rings.l0).not.toHaveProperty('inferred');
+      expect(rings.l1).not.toHaveProperty('inferred');
+    }
+  });
+
+  it('gives no inferred key on a group with no source kind', () => {
+    const file = twoLevelFile();
+    const flow = handMadeFlow(undefined);
+    expect(riserSpanDirections(file, flow, supplyOf).R![0]).not.toHaveProperty('inferred');
+    expect(riserRingArrows(file, flow, supplyOf).R!.l0).not.toHaveProperty('inferred');
+  });
+
+  it('gives a hand-set pair no inferred key and keeps handSet', () => {
+    const file = fileWith([makeRiser('R', [member(0, 'f', { arrows: { below: 'none', above: 'up' } }), member(1)])]);
+    const flow = handMadeFlow('openEnd');
+    const rings = riserRingArrows(file, flow, supplyOf).R!;
+    expect(rings.l0).toEqual({ pair: { below: 'none', above: 'up' }, pictogram: 2, handSet: true });
+    expect(rings.l1).toEqual({ pair: { below: 'up', above: 'none' }, pictogram: 3, handSet: false, inferred: true });
+  });
+
+  it('gives no inferred key on a span with direction unknown', () => {
+    const file = twoLevelFile();
+    const flow = handMadeFlow('openEnd', true);
+    const span = riserSpanDirections(file, flow, supplyOf).R![0]!;
+    expect(span.direction).toBe('unknown');
+    expect(span).not.toHaveProperty('inferred');
+    expect(riserRingArrows(file, flow, supplyOf).R!.l0).not.toHaveProperty('inferred');
   });
 });

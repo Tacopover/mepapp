@@ -55,7 +55,7 @@ async function closeDialog() {
   await idle(500);
 }
 
-const HINT1 = 'No source level yet. Each span shows the largest flow for any source position.';
+const HINT1 = 'No source level yet: the network has more than one open end. Each span shows the largest flow for any source position.';
 const HINT2 = 'Numbers show different source positions. They do not add up at a fitting. An empty capacity counts as 0.';
 const HINT3 = 'Place source equipment on a level, or click Set by hand and choose a main level.';
 const HINT3_SELECT = 'Place source equipment on a level, or choose a main level in the list "Source level".';

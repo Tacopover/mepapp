@@ -21,7 +21,7 @@ const expected = [
   'at most 650 m³/h',
   'Level 1 to Level 2',
   'at most 600 m³/h',
-  'No source level yet. Each span shows the largest flow for any source position.',
+  'No source level yet: the network has more than one open end. Each span shows the largest flow for any source position.',
   'Numbers show different source positions. They do not add up at a fitting. An empty capacity counts as 0.',
   'Place source equipment on a level, or click Set by hand and choose a main level.',
 ];

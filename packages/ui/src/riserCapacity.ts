@@ -43,7 +43,7 @@ export const AT_MOST_MAIN_VALUE = 'not known yet';
 const AT_MOST_MAIN_VALUE_FULL = 'not known yet (no source level)';
 const AT_MOST_MAIN_LINE = `${MAIN_LEVEL_LABEL}: ${AT_MOST_MAIN_VALUE_FULL}`;
 const NONE_YET_MAIN_VALUE = 'none yet (no source level)';
-const AT_MOST_HINT_1 = 'No source level yet. Each span shows the largest flow for any source position.';
+const AT_MOST_HINT_1 = 'No source level yet: the network has more than one open end. Each span shows the largest flow for any source position.';
 const AT_MOST_HINT_2 = 'Numbers show different source positions. They do not add up at a fitting. An empty capacity counts as 0.';
 const RISER_AT_MOST_HINT = 'No source level yet. Solved capacity shows the largest flow for any source position. Open Manage Buildings, tab Risers, to set the main level.';
 
@@ -57,6 +57,7 @@ const ONE_MEMBER_HINT = 'This riser has one level. A capacity needs two levels.'
 const RISER_INCOMPLETE_HINT = 'Some levels have no data, so a number reads "at least". Solved capacity counts only the levels that have data. Open Manage Buildings, tab Risers, to see which levels.';
 const RISER_UNKNOWN_HINT = 'Solved capacity counts this level only until the main level is known. Open Manage Buildings, tab Risers, to set it.';
 const RISER_LOOP_HINT = 'Solved capacity counts this level only. The risers make a loop. Open Manage Buildings, tab Risers, for details.';
+const RISER_INFERRED_HINT = 'Inferred from the only open end. Check the direction in Manage Buildings, tab Risers.';
 const NOT_DESIGN_FLOW_TAG = 'Not a design flow';
 
 /** The tag next to the heading "Capacity": 'Not a design flow' for every type. Use it only when isNotDesignFlow(type) is true. */
@@ -102,7 +103,7 @@ export interface CapacityView {
   /** 'one-member': the riser has no span (it has no group in the result). */
   kind: 'one-member' | 'solved';
   notDesignFlow: boolean;
-  /** `Main level: Level 0` or `Main level: not known yet` (group.sourceLevelId is undefined or the level is unknown). `Main level: not known yet (no source level)` for a group with atMost. `Main level: none yet (no source level)` for a group with state ok, no source level, no atMost. '' for one-member. */
+  /** `Main level: Level 0` or `Main level: not known yet` (group.sourceLevelId is undefined or the level is unknown). `Main level: Level 0 (inferred)` for a group with sourceKind 'openEnd' and a known source level. `Main level: not known yet (no source level)` for a group with atMost. `Main level: none yet (no source level)` for a group with state ok, no source level, no atMost. '' for one-member. */
   mainLine: string;
   /** `Connected total: 750 m³/h (no concurrency factor)`, `Connected total: at least 750 m³/h (no concurrency factor)`, `Connected total: 750 (no concurrency factor)` (no unit). null for one-member. */
   totalLine: string | null;
@@ -115,7 +116,7 @@ export interface CapacityView {
   designFlowHint: string | null;
   /** Absent unless notDesignFlow: designFlowTagOf(riser.networkType). */
   designFlowTag?: string;
-  /** The text after `Main level: ` in mainLine: `Level 0` or `not known yet`. For atMost, mainLine adds ` (no source level)` and mainValue is `not known yet`. `none yet (no source level)` for a group with one possible source. '' for one-member. */
+  /** The text after `Main level: ` in mainLine: `Level 0`, `Level 0 (inferred)` for an inferred group, or `not known yet`. For atMost, mainLine adds ` (no source level)` and mainValue is `not known yet`. `none yet (no source level)` for a group with one possible source. '' for one-member. */
   mainValue: string;
   /** The text after `Connected total: ` in totalLine. null for one-member. */
   totalValue: string | null;
@@ -131,6 +132,8 @@ export interface CapacityView {
   noUnit: boolean;
   /** group.atMost === true. false for one-member. */
   atMost: boolean;
+  /** group.sourceKind is 'openEnd': the main level is a guess from the only open end. false for one-member. */
+  inferred: boolean;
 }
 
 export interface FittingRiserLines {
@@ -140,7 +143,7 @@ export interface FittingRiserLines {
   tag: string | null;
   /** Always two rows: Main level, Connected total. title = `${label}: ${value}`. */
   rows: { label: string; value: string; title: string }[];
-  /** In this order, each only when it applies: D, E, F, G, H below. */
+  /** In this order, each only when it applies: the inferred hint (view.inferred), then D, E, F, G, H below. */
   hints: string[];
 }
 
@@ -173,14 +176,16 @@ export function capacityViewOf(file: BuildingFile, riser: Riser, flow: BuildingF
       loop: false,
       noUnit: false,
       atMost: false,
+      inferred: false,
     };
   }
   const unit = riserFlowUnit(riser);
   const reason = unknownReasonOf(file, group, flow.warnings);
   const sourceLevel = group.sourceLevelId === undefined ? undefined : file.levels.find((level) => level.id === group.sourceLevelId);
   const atMost = group.atMost === true;
+  const inferred = group.sourceKind === 'openEnd';
   let mainValue = 'not known yet';
-  if (sourceLevel !== undefined) mainValue = sourceLevel.name;
+  if (sourceLevel !== undefined) mainValue = inferred ? `${sourceLevel.name} (inferred)` : sourceLevel.name;
   else if (atMost) mainValue = AT_MOST_MAIN_VALUE;
   else if (group.state === 'ok' && group.sourceLevelId === undefined) mainValue = NONE_YET_MAIN_VALUE;
   const mainLine = atMost ? AT_MOST_MAIN_LINE : `${MAIN_LEVEL_LABEL}: ${mainValue}`;
@@ -240,10 +245,11 @@ export function capacityViewOf(file: BuildingFile, riser: Riser, flow: BuildingF
     loop: reason === 'loop',
     noUnit: unit === undefined,
     atMost,
+    inferred,
   };
 }
 
-/** null for a view of kind 'one-member'. Rows: label MAIN_LEVEL_LABEL, value `Level 0` or `not known yet` or `not known yet (<unknownReasonText>)` (when the reason is known), or `not known yet (no source level)` when view.atMost; label CONNECTED_TOTAL_LABEL, value = view.totalValue. */
+/** null for a view of kind 'one-member'. Rows: label MAIN_LEVEL_LABEL, value `Level 0`, `Level 0 (inferred)` for view.inferred, `not known yet` or `not known yet (<unknownReasonText>)` (when the reason is known), or `not known yet (no source level)` when view.atMost; label CONNECTED_TOTAL_LABEL, value = view.totalValue. */
 export function fittingRiserLinesOf(view: CapacityView, riserName: string): FittingRiserLines | null {
   if (view.kind === 'one-member') return null;
   const noData = view.unknown && !view.complete && view.unknownReasonText === REASON_TEXT['no-source'];
@@ -252,6 +258,7 @@ export function fittingRiserLinesOf(view: CapacityView, riserName: string): Fitt
   if (view.atMost) mainValue = AT_MOST_MAIN_VALUE_FULL;
   const totalValue = view.totalValue ?? '';
   const hints: string[] = [];
+  if (view.inferred) hints.push(RISER_INFERRED_HINT);
   if (view.sharedLine !== null) hints.push(view.sharedLine);
   if (!view.complete) hints.push(RISER_INCOMPLETE_HINT);
   if (view.unknown && !noData) hints.push(view.loop ? RISER_LOOP_HINT : RISER_UNKNOWN_HINT);

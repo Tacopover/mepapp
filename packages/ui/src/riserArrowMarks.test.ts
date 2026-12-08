@@ -189,6 +189,18 @@ describe('withRiserArrows', () => {
     expect(markAt(2, marks, file, supplyFromL0(), [ventReturn])?.arrows).toEqual({ below: 'up', above: 'none' });
   });
 
+  it('gives arrowsInferred for a ring of a group with sourceKind openEnd, and no key for an equipment source', () => {
+    const riser = riserOf('R1', threeMembers());
+    const file = fileWith([riser]);
+    const marks = marksOf(riser);
+    const withKind = (sourceKind: 'openEnd' | 'equipment'): BuildingFlowResult => {
+      const flow = supplyFromL0();
+      return { ...flow, groups: flow.groups.map((group) => ({ ...group, sourceKind })) };
+    };
+    expect(markAt(1, marks, file, withKind('openEnd'), [vent])?.arrowsInferred).toBe(true);
+    expect('arrowsInferred' in markAt(1, marks, file, withKind('equipment'), [vent])!).toBe(false);
+  });
+
   it('gives no arrows and no arrow keys when the flow is null and no pair is set by hand', () => {
     const riser = riserOf('R1', threeMembers());
     const marks = marksOf(riser);

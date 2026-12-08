@@ -201,12 +201,19 @@ export function BuildingRisersDiagram(props: BuildingRisersDiagramProps): JSX.El
                     .map((arrow) => (
                       <polygon
                         key={arrow.key}
-                        className={isSelected ? 'mep-rd-arrow mep-rd-arrow--selected' : 'mep-rd-arrow'}
+                        className={
+                          arrow.inferred
+                            ? `mep-rd-arrow mep-rd-arrow--inferred${isSelected ? ' mep-rd-arrow--selected' : ''}`
+                            : isSelected
+                              ? 'mep-rd-arrow mep-rd-arrow--selected'
+                              : 'mep-rd-arrow'
+                        }
                         data-testid="riser-span-arrow"
                         data-direction={arrow.direction}
+                        data-inferred={arrow.inferred ? 'true' : undefined}
                         aria-hidden="true"
                         points={arrowPoints(arrow.xPx, arrow.yPx, arrow.direction)}
-                        style={{ fill: lane.color }}
+                        style={arrow.inferred ? { fill: 'var(--surface)', stroke: lane.color, strokeWidth: '2px', paintOrder: 'normal' } : { fill: lane.color }}
                       >
                         <title>{arrow.title}</title>
                       </polygon>
@@ -245,6 +252,14 @@ export function BuildingRisersDiagram(props: BuildingRisersDiagramProps): JSX.El
             </svg>
             <span>flow direction</span>
           </div>
+          {spanArrows.some((arrow) => arrow.inferred) && (
+            <div className="mep-rd-legend-row" data-testid="riser-legend-inferred">
+              <svg className="mep-rd-legend-dot" width={18} height={18} viewBox="0 0 18 18">
+                <polygon className="mep-rd-legend-arrow mep-rd-legend-arrow--inferred" points={arrowPoints(9, 9, 'up')} />
+              </svg>
+              <span>inferred flow</span>
+            </div>
+          )}
         </div>
       </div>
     </div>
