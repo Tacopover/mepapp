@@ -71,6 +71,7 @@ One task lead for each task. `ux-designer` first for T03. Tests first for core.
 
 ### B9-T03 (ui, screen): the real click path and the "not joined" hint
 
+- The user answered on 2026-12-08: they drew the segment on Level 1 starting from the riser fitting (not into the ring). They report that Level 1 then showed no capacity and no direction. The investigation of the director saw the capacity (150) and no direction in the joined case, so the user's state may differ (for example a level whose summary or flow was not read yet, or a fitting that is not a member). Reproduce this exact path first.
 - First reproduce the scenario of the user with the real clicks: draw the network on Level 0, "Make riser" on the end, open Level 1, draw a segment from the ring (attach by drawing into the ring) and then without attach (a plain fitting near the ring). Report what the user sees in each case (capacity, direction, ring, Risers tab). The scene API setup of the first investigation is not enough.
 - If a state exists where a segment ends at a riser ring but the riser has no member for that level and the screen shows "0", "No source yet" or "at most 0" with no explanation, add a short hint (UX designer writes the text, neutral words) and a way out. If no such state exists, say so and add nothing.
 - Run the real-click check also with no building file loaded and with a missing level (no direction there, D-B-94).
