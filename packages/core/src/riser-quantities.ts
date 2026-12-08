@@ -4,7 +4,7 @@
 import type { BuildingFlowResult } from './building-flow.js';
 import type { BuildingFile, BuildingLevel } from './building.js';
 import type { QuantityCell, QuantityTable } from './quantities.js';
-import type { Riser, RiserEndKind, RiserMember } from './riser.js';
+import type { Riser, RiserEndKind, RiserFlow, RiserMember } from './riser.js';
 import type { DerivedRiserFlow } from './riser-flow.js';
 
 export interface RiserSpan {
@@ -109,6 +109,31 @@ export interface RiserTableOptions {
   flow?: BuildingFlowResult;
 }
 
+/** The source level and the flow direction of a riser whose group has one open end as its source. Undefined in all other cases. */
+function openEndFlowOf(
+  file: BuildingFile,
+  riser: Riser,
+  flow: BuildingFlowResult | undefined,
+): { sourceLevelId: string; flow: RiserFlow } | undefined {
+  if (riser.flow !== 'unknown' || riser.sourceLevelId !== undefined || flow === undefined) return undefined;
+  const group = flow.groups.find((item) => item.riserIds.includes(riser.id));
+  if (group?.sourceKind !== 'openEnd' || group.sourceLevelId === undefined) return undefined;
+  const elevations = new Map(file.levels.map((level) => [level.id, level.elevationMm]));
+  let up = false;
+  let down = false;
+  for (const span of flow.risers[riser.id]?.spans ?? []) {
+    if (span.towardSource === undefined) continue;
+    const fromMm = elevations.get(span.fromLevelId);
+    const toMm = elevations.get(span.toLevelId);
+    if (fromMm === undefined || toMm === undefined || fromMm === toMm) continue;
+    const sourceBelow = (span.towardSource === 'from') === (fromMm < toMm);
+    if (sourceBelow) up = true;
+    else down = true;
+  }
+  const direction: RiserFlow = up && down ? 'both' : up ? 'up' : down ? 'down' : 'unknown';
+  return { sourceLevelId: group.sourceLevelId, flow: direction };
+}
+
 export function riserTable(
   file: BuildingFile,
   sizeOf: (member: RiserMember) => string | null,
@@ -119,15 +144,18 @@ export function riserTable(
   for (const riser of file.risers) {
     const common: QuantityCell[] = [file.name, riser.name, riser.shaftName ?? '', riser.networkType.name];
     const derivedFlow = options.derived?.[riser.id];
-    const sourceId = derivedFlow?.sourceLevelId ?? riser.sourceLevelId;
+    const openEnd = openEndFlowOf(file, riser, options.flow);
+    const sourceId = openEnd?.sourceLevelId ?? derivedFlow?.sourceLevelId ?? riser.sourceLevelId;
     const source = sourceId === undefined ? '' : (levelName.get(sourceId) ?? '');
     const setByHand = riser.flow !== 'unknown' || riser.sourceLevelId !== undefined;
     const flowSetBy = setByHand
       ? 'Set by hand'
-      : derivedFlow && (derivedFlow.fromSolve || derivedFlow.sourceLevelId !== undefined)
-        ? 'From the flow solve'
-        : 'Not known yet';
-    const tail: QuantityCell[] = [derivedFlow?.flow ?? riser.flow, source, flowSetBy];
+      : openEnd !== undefined
+        ? 'From the open end'
+        : derivedFlow && (derivedFlow.fromSolve || derivedFlow.sourceLevelId !== undefined)
+          ? 'From the flow solve'
+          : 'Not known yet';
+    const tail: QuantityCell[] = [openEnd?.flow ?? derivedFlow?.flow ?? riser.flow, source, flowSetBy];
     const capacityOf = (span: RiserSpan): QuantityCell[] => {
       if (span.endLabel !== undefined) return [null, null, null];
       const flowSpan = options.flow?.risers[riser.id]?.spans.find((s) => s.fromLevelId === span.fromLevelId && s.toLevelId === span.toLevelId);

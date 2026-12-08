@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { BuildingFlowResult, BuildingFlowSpan } from './building-flow.js';
+import { solveBuildingFlow, type BuildingFlowResult, type BuildingFlowSpan } from './building-flow.js';
 import type { BuildingFile, BuildingLevel } from './building.js';
 import type { NetworkType } from './network.js';
 import type { QuantityTable } from './quantities.js';
 import type { Riser, RiserMember } from './riser.js';
+import type { RiserNetworkSummary, SheetSummary } from './sheet-summary.js';
 import {
   buildingNetworkLabels,
   buildingNetworkRollup,
@@ -591,5 +592,108 @@ describe('buildingNetworkRollup', () => {
       ['Supply', 10, 6, 1],
       ['Return', 0, 3, 1],
     ]);
+  });
+});
+
+describe('riserTable with the flow from one open end', () => {
+  function linkedFile(risers: Riser[]): BuildingFile {
+    const file = fileWith(risers, levels.slice(0, 2));
+    return { ...file, sheets: file.sheets.map((sheet, index) => ({ ...sheet, projectUuid: `p${index}` })) };
+  }
+
+  function entry(terminalCapacity: number, openEnds: number): RiserNetworkSummary {
+    return { networkTypeId: vent.id, fittingIds: ['f'], terminalCapacity, hasSource: false, openEnds };
+  }
+
+  function solveWith(file: BuildingFile, entries: RiserNetworkSummary[]): BuildingFlowResult {
+    const summaries = new Map<string, SheetSummary>();
+    entries.forEach((item, index) => {
+      const projectUuid = `p${index}`;
+      summaries.set(projectUuid, {
+        version: 2,
+        projectUuid,
+        savedAt: '2026-01-01T00:00:00Z',
+        sourceSizeBytes: 0,
+        sourceModifiedMs: 0,
+        pages: {},
+        tables: [],
+        warnings: [],
+        riserNetworks: [item],
+        riserFittingFlow: { f: 'in' },
+      });
+    });
+    return solveBuildingFlow(file, summaries);
+  }
+
+  it('gives the direction, the open end level and From the open end for a riser with one open end', () => {
+    const file = linkedFile([makeRiser('R', [member(0), member(1)])]);
+    const flow = solveWith(file, [entry(100, 0), entry(0, 1)]);
+    const table = riserTable(file, () => null, { flow });
+    expect(table.rows).toHaveLength(1);
+    expect(cellOf(table, 0, 'Flow direction')).toBe('down');
+    expect(cellOf(table, 0, 'Source level')).toBe('Ground');
+    expect(cellOf(table, 0, 'Flow set by')).toBe('From the open end');
+  });
+
+  it('gives Set by hand and the hand-set level for a riser with a hand-set source level', () => {
+    const file = linkedFile([{ ...makeRiser('R', [member(0), member(1)]), sourceLevelId: 'l0' }]);
+    const flow = solveWith(file, [entry(100, 0), entry(0, 1)]);
+    const table = riserTable(file, () => null, { flow });
+    expect(cellOf(table, 0, 'Flow set by')).toBe('Set by hand');
+    expect(cellOf(table, 0, 'Source level')).toBe('Basement');
+  });
+
+  it('gives Not known yet and no source level when the group has two open ends', () => {
+    const file = linkedFile([makeRiser('R', [member(0), member(1)])]);
+    const flow = solveWith(file, [entry(100, 1), entry(0, 1)]);
+    const table = riserTable(file, () => null, { flow });
+    expect(cellOf(table, 0, 'Flow set by')).toBe('Not known yet');
+    expect(cellOf(table, 0, 'Source level')).toBe('');
+  });
+
+  it('gives the same structural direction for a return type', () => {
+    const file = linkedFile([makeRiser('R', [member(0), member(1)], {}, { ...vent, flowSense: 'return' })]);
+    const flow = solveWith(file, [entry(100, 0), entry(0, 1)]);
+    const table = riserTable(file, () => null, { flow });
+    expect(cellOf(table, 0, 'Flow direction')).toBe('down');
+    expect(cellOf(table, 0, 'Source level')).toBe('Ground');
+    expect(cellOf(table, 0, 'Flow set by')).toBe('From the open end');
+  });
+
+  it('gives the same source level and direction to two risers that share one open end', () => {
+    const base = fileWith([
+      makeRiser('A', [member(0, { fittingId: 'a' }), member(1, { fittingId: 'a' })]),
+      makeRiser('B', [member(1, { fittingId: 'b' }), member(2, { fittingId: 'b' })]),
+    ]);
+    const file = { ...base, sheets: base.sheets.map((sheet, index) => ({ ...sheet, projectUuid: `p${index}` })) };
+    const riserNetworks: RiserNetworkSummary[][] = [
+      [{ networkTypeId: vent.id, fittingIds: ['a'], terminalCapacity: 100, hasSource: false, openEnds: 0 }],
+      [{ networkTypeId: vent.id, fittingIds: ['a', 'b'], terminalCapacity: 300, hasSource: false, openEnds: 0 }],
+      [{ networkTypeId: vent.id, fittingIds: ['b'], terminalCapacity: 50, hasSource: false, openEnds: 1 }],
+    ];
+    const summaries = new Map<string, SheetSummary>();
+    riserNetworks.forEach((items, index) => {
+      const projectUuid = `p${index}`;
+      summaries.set(projectUuid, {
+        version: 2,
+        projectUuid,
+        savedAt: '2026-01-01T00:00:00Z',
+        sourceSizeBytes: 0,
+        sourceModifiedMs: 0,
+        pages: {},
+        tables: [],
+        warnings: [],
+        riserNetworks: items,
+        riserFittingFlow: { a: 'in', b: 'in' },
+      });
+    });
+    const flow = solveBuildingFlow(file, summaries);
+    const table = riserTable(file, () => null, { flow });
+    expect(table.rows).toHaveLength(2);
+    for (const row of [0, 1]) {
+      expect(cellOf(table, row, 'Source level')).toBe('First');
+      expect(cellOf(table, row, 'Flow set by')).toBe('From the open end');
+      expect(cellOf(table, row, 'Flow direction')).toBe('down');
+    }
   });
 });

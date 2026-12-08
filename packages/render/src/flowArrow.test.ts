@@ -152,12 +152,34 @@ describe('flowArrowEnds with the real flow solve', () => {
 });
 
 describe('flowArrowEnds with no source', () => {
-  it('gives a null direction for a network with no source, so supply gives null too', () => {
+  it('gives a direction toward the only open end', () => {
     const segments = [
       segment('s1', 'supply-air', { kind: 'fitting', fittingId: 't' }, { kind: 'fitting', fittingId: 'oa' }),
       segment('s2', 'supply-air', { kind: 'fitting', fittingId: 't' }, { kind: 'port', elementId: 'term', portId: 'p1' }),
     ];
     const fittings = [fitting('t', 0), fitting('oa', 100)];
+    const [network] = computeNetworks({ segments, fittings, portGroups: [] });
+    const result = solveFlow({
+      network,
+      segments,
+      fittings,
+      portGroups: [],
+      terminalCapacities: { term: 100 },
+      elementCategories: { term: 'terminal' },
+      highestWhenNoSource: true,
+    });
+    const direction = result.segmentDirection.s1 ?? null;
+    expect(direction).toBe('AtoB');
+    expect(flowArrowEnds(direction, { x: 0, y: 0 }, { x: 100, y: 0 }, 'return')).toEqual({ from: { x: 0, y: 0 }, to: { x: 100, y: 0 } });
+  });
+
+  it('gives a null direction for a network with two open ends', () => {
+    const segments = [
+      segment('s1', 'supply-air', { kind: 'fitting', fittingId: 't' }, { kind: 'fitting', fittingId: 'oa' }),
+      segment('s2', 'supply-air', { kind: 'fitting', fittingId: 't' }, { kind: 'port', elementId: 'term', portId: 'p1' }),
+      segment('s3', 'supply-air', { kind: 'fitting', fittingId: 't' }, { kind: 'fitting', fittingId: 'ob' }),
+    ];
+    const fittings = [fitting('t', 0), fitting('oa', 100), fitting('ob', -100)];
     const [network] = computeNetworks({ segments, fittings, portGroups: [] });
     const result = solveFlow({
       network,

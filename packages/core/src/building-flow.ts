@@ -25,7 +25,7 @@ export interface BuildingFlowSpan {
   complete: boolean;
   /** Set only when true: the group has no source, so the number is the highest over every open end as a possible source. */
   atMost?: true;
-  /** Which end of the span is nearer the source of its group: 'from' is `fromLevelId` (the lower member level), 'to' is `toLevelId` (the upper member level). Absent when the group has no source (no source, two sources, a loop, a hand-set conflict, or the highest rule, with or without `atMost`). The direction of the flow is the other end for a supply type and this end for a return type. */
+  /** Which end of the span is nearer the source of its group: 'from' is `fromLevelId` (the lower member level), 'to' is `toLevelId` (the upper member level). Absent when the group has no source (no source, two sources, a loop, a hand-set conflict, or the highest rule with two or more open ends or a group that is not fully known). Set when the group has exactly one open end and every riser fitting of the group is the end of a span. The direction of the flow is the other end for a supply type and this end for a return type. */
   towardSource?: 'from' | 'to';
 }
 
@@ -48,6 +48,8 @@ export interface BuildingFlowGroup {
   complete: boolean;
   state: 'ok' | 'unknown';
   sourceLevelId?: string;
+  /** Where `sourceLevelId` comes from: a hand-set main level, the one equipment level, or the one open end of the group (K = 1). Derived, never stored. Set exactly when `sourceLevelId` is set. */
+  sourceKind?: 'equipment' | 'handset' | 'openEnd';
   /** Set only when true: the group has no source and two or more open ends. */
   atMost?: true;
 }
@@ -68,6 +70,8 @@ interface FlowNode {
   openEnds?: number;
   /** The summary warns that a riser fitting is in the middle of a run. */
   midRun: boolean;
+  /** The marked riser fittings of this network. Empty for a missing node. */
+  fittingIds: string[];
   /** Unique by level id. */
   levels: { id: string; name: string }[];
 }
@@ -92,6 +96,7 @@ interface FlowComponent {
   state: 'ok' | 'unknown';
   sourceKey?: string;
   sourceLevelId?: string;
+  sourceKind?: BuildingFlowGroup['sourceKind'];
   /** Set when the group has no source and the highest rule gives the numbers. The edge ids are the indexes in `edges`. */
   highest?: HighestResult;
   atMost?: boolean;
@@ -129,7 +134,7 @@ export function solveBuildingFlow(
     const missing = (reason: string): string => {
       const key = `missing|${member.sheetId}`;
       if (!nodeByKey.has(key)) {
-        nodeByKey.set(key, { key, terminal: 0, hasSource: false, missing: true, midRun: false, levels: [{ id: member.levelId, name: level }] });
+        nodeByKey.set(key, { key, terminal: 0, hasSource: false, missing: true, midRun: false, fittingIds: [], levels: [{ id: member.levelId, name: level }] });
       }
       warn(reason);
       nodeOfMember.set(member, key);
@@ -166,6 +171,7 @@ export function solveBuildingFlow(
         missing: false,
         ...(entry.openEnds !== undefined ? { openEnds: entry.openEnds } : {}),
         midRun: (entry.warnings ?? []).includes(RISER_WARNING),
+        fittingIds: entry.fittingIds,
         levels: [],
       };
       nodeByKey.set(key, node);
@@ -260,6 +266,14 @@ export function solveBuildingFlow(
     return result !== null && result.roots >= 1 ? result : null;
   };
 
+  /** True when every marked fitting of every node of the component is a member of an edge that resolved to that node. */
+  const allMarkedFittingsJoined = (component: FlowComponent): boolean => {
+    const members = component.edges.flatMap((edge) => [edge.fromMember, edge.toMember]);
+    return component.nodes.every((node) =>
+      node.fittingIds.every((id) => members.some((member) => member.fittingId === id && nodeOfMember.get(member) === node.key)),
+    );
+  };
+
   for (const component of components) {
     const names = component.risers.map((riser) => riser.name);
     if (component.edges.length >= component.nodes.length) {
@@ -289,6 +303,7 @@ export function solveBuildingFlow(
       const [sourceKey, handLevelId] = handSet;
       component.sourceKey = sourceKey;
       component.sourceLevelId = handLevelId;
+      component.sourceKind = 'handset';
       component.state = 'ok';
       for (const node of component.nodes) {
         if (node.key === sourceKey || node.missing || !node.hasSource) continue;
@@ -302,6 +317,7 @@ export function solveBuildingFlow(
       const source = candidates[0]!;
       component.sourceKey = source.key;
       component.sourceLevelId = source.levels[0]!.id;
+      component.sourceKind = 'equipment';
       component.state = 'ok';
     } else if (candidates.length === 0) {
       const highest = highestSourceOf(component);
@@ -317,12 +333,39 @@ export function solveBuildingFlow(
         component.highest = highest;
         component.atMost = highest.roots >= 2;
         component.state = 'ok';
+        if (highest.roots === 1 && allMarkedFittingsJoined(component)) {
+          const openEndNode = component.nodes.find((node) => node.openEnds === 1)!;
+          // As for equipment, a node that spans several levels gives its first level.
+          component.sourceKey = openEndNode.key;
+          component.sourceLevelId = openEndNode.levels[0]!.id;
+          component.sourceKind = 'openEnd';
+        }
       }
     } else {
       const levelList = candidates.flatMap((node) => node.levels.map((level) => level.name)).join(', ');
       warn(`${who(names)} ${verb(names, 'has', 'have')} more than one source level (${levelList}). Set one by hand.`);
     }
   }
+
+  /** Sets `towardSource` on each span of a component, walking from the source node away from it. */
+  const markTowardSource = (component: FlowComponent, sourceKey: string): void => {
+    const adjacency = new Map<string, FlowEdge[]>();
+    for (const edge of component.edges) {
+      for (const key of [edge.from, edge.to]) {
+        const list = adjacency.get(key);
+        if (list) list.push(edge);
+        else adjacency.set(key, [edge]);
+      }
+    }
+    const walk = (key: string, cameBy: FlowEdge | undefined): void => {
+      for (const edge of adjacency.get(key) ?? []) {
+        if (edge === cameBy) continue;
+        edge.out.towardSource = edge.from === key ? 'from' : 'to';
+        walk(edge.from === key ? edge.to : edge.from, edge);
+      }
+    };
+    walk(sourceKey, undefined);
+  };
 
   for (const component of components) {
     const sourceKey = component.sourceKey;
@@ -336,6 +379,7 @@ export function solveBuildingFlow(
         edge.out.complete = true;
         if (component.atMost) edge.out.atMost = true;
       });
+      if (sourceKey !== undefined) markTowardSource(component, sourceKey);
       continue;
     }
     if (component.state !== 'ok' || sourceKey === undefined) {
@@ -426,6 +470,7 @@ export function solveBuildingFlow(
       complete: component.complete,
       state: component.state,
       ...(component.sourceLevelId !== undefined ? { sourceLevelId: component.sourceLevelId } : {}),
+      ...(component.sourceKind !== undefined ? { sourceKind: component.sourceKind } : {}),
       ...(component.atMost ? { atMost: true as const } : {}),
     });
   }

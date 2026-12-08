@@ -57,7 +57,7 @@ export interface FlowResult {
   resolved: boolean;
   /** The root's own total subtree demand — the whole network's total capacity. Not the sum of segmentCapacity's values: each of those is already a subtree total on its own, so summing them over-counts everything except the leaf segments. Null when unresolved. */
   totalCapacity: number | null;
-  /** Which physical endpoint is upstream (toward the resolved root): 'AtoB' means flow travels from endpointA to endpointB. A purely structural direction (leaf-to-root, toward the source) for every network type: this layer has no supply/return concept. The renderer applies the flow sense of the network type to it (render/flowArrow.ts): a supply type draws the arrowhead the other way. Null wherever segmentCapacity is null. */
+  /** Which physical endpoint is upstream (toward the resolved root): 'AtoB' means flow travels from endpointA to endpointB. A purely structural direction (leaf-to-root, toward the source) for every network type: this layer has no supply/return concept. The renderer applies the flow sense of the network type to it (render/flowArrow.ts): a supply type draws the arrowhead the other way. Null wherever segmentCapacity is null. In the highest rule it is set only when exactly one possible source exists (K is 1) and every marked fitting has its sides: then it points toward that source. */
   segmentDirection: Record<string, 'AtoB' | 'BtoA' | null>;
   /** The sum of the `riserDemand` values this solve used (the exits it reached, plus the entry when it is the root). Set only when `riserDemand` is given. */
   riserCapacity?: number;
@@ -209,6 +209,16 @@ export function solveFlow(input: FlowSolveInput): FlowResult {
         if (highest) {
           for (const segment of segments) segmentCapacity[segment.id] = highest.edge[segment.id] ?? null;
           for (const id of input.network.fittingIds) fittingCapacity[id] = highest.node[`fitting:${id}`] ?? null;
+          const sidesKnown = nodeKeys
+            .filter(isMarked)
+            .every((k) => input.riserSides !== undefined && Object.hasOwn(input.riserSides, k.slice('fitting:'.length)));
+          const inNotOpenEnds = [...(input.notOpenEndIds ?? [])].some((id) => adjacency.has(`fitting:${id}`));
+          if (highest.roots === 1 && sidesKnown && !inNotOpenEnds) {
+            for (const segment of segments) {
+              const sides = highest.sides[segment.id];
+              if (sides) segmentDirection[segment.id] = sides.a.roots > 0 ? 'BtoA' : 'AtoB';
+            }
+          }
           const result: FlowResult = { segmentCapacity, fittingCapacity, resolved: true, totalCapacity: highest.total, segmentDirection };
           const withNoSource: FlowResult = highest.roots >= 2 ? { ...result, noSource: 'highest' } : result;
           const riserCapacity = sides.reduce((sum, s) => sum + s.side.demand, 0);

@@ -179,22 +179,27 @@ describe('riserRingArrows with the solved flow', () => {
     ]);
   });
 
-  it('a group with atMost (Example 2) and a group with an open end and no sourceLevelId (Example 3) have no arrows', () => {
+  it('a group with atMost (Example 2) has no arrows', () => {
     const example2 = open([100, 0, 0], [0, 1, 1]);
     expect(solvedRings(example2.file, example2.summaries).R).toEqual({
       l0: ring('none', 'none', null),
       l1: ring('none', 'none', null),
       l2: ring('none', 'none', null),
     });
-    // In a real solve towardSource is absent here too. The gate on group.sourceLevelId alone is tested by the hand-made flow result below.
-    const example3 = open([100, 0, 50], [0, 1, 0]);
-    const flow = solveBuildingFlow(example3.file, example3.summaries);
-    expect(flow.groups[0]!.sourceLevelId).toBeUndefined();
-    expect(flow.risers.R!.spans[0]!.state).toBe('ok');
-    expect(solvedRings(example3.file, example3.summaries).R).toEqual({
-      l0: ring('none', 'none', null),
-      l1: ring('none', 'none', null),
-      l2: ring('none', 'none', null),
+  });
+
+  it('a group with one open end (Example 3) has arrows toward the open end level', () => {
+    const { file, summaries } = open([100, 0, 50], [0, 1, 0]);
+    expect(solveBuildingFlow(file, summaries).groups[0]!.sourceLevelId).toBe('l1');
+    expect(solvedRings(file, summaries).R).toEqual({
+      l0: ring('none', 'down', 5),
+      l1: ring('down', 'up', 7),
+      l2: ring('up', 'none', 3),
+    });
+    expect(solvedRings(file, summaries, returnOf).R).toEqual({
+      l0: ring('none', 'up', 2),
+      l1: ring('up', 'down', 8),
+      l2: ring('down', 'none', 6),
     });
   });
 

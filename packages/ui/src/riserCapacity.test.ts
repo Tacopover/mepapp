@@ -754,7 +754,7 @@ describe('riser views with no source level', () => {
     expect(view.hints).toEqual([AT_MOST_HINT_1_TEXT, AT_MOST_HINT_2_TEXT, AT_MOST_HINT_3_TEXT, NO_UNIT_TEXT]);
   });
 
-  it('gives a plain main line and no hint for a group with one possible source', () => {
+  it('gives a plain main line and no hint for a group with one open end', () => {
     const riser = riserOf('R1', [memberOf(0), memberOf(1), memberOf(2)]);
     const file = fileWith([riser]);
     const summaries = summariesOf(
@@ -764,17 +764,17 @@ describe('riser views with no source level', () => {
     );
     const flow = solveBuildingFlow(file, summaries);
     expect(flow.groups[0]).toMatchObject({ state: 'ok' });
-    expect(flow.groups[0]!.sourceLevelId).toBeUndefined();
+    expect(flow.groups[0]).toMatchObject({ sourceLevelId: 'l0', sourceKind: 'openEnd' });
     expect(flow.groups[0]!.atMost).toBeUndefined();
     const view = capacityViewOf(file, riser, flow);
     expect(view.atMost).toBe(false);
-    expect(view.mainValue).toBe('none yet (no source level)');
-    expect(view.mainLine).toBe('Main level: none yet (no source level)');
+    expect(view.mainValue).toBe('Level 0');
+    expect(view.mainLine).toBe('Main level: Level 0');
     expect(view.rows.map((row) => row.valueText)).toEqual(['650 m³/h', '150 m³/h']);
     expect(view.rows.some((row) => row.valueText.includes('at most') || row.valueText.includes('at least'))).toBe(false);
     expect(view.hints).toEqual([]);
     const lines = fittingRiserLinesOf(view, 'R1');
-    expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'none yet (no source level)', title: 'Main level: none yet (no source level)' });
+    expect(lines?.rows[0]).toEqual({ label: 'Main level', value: 'Level 0', title: 'Main level: Level 0' });
     expect(lines?.hints).toEqual([]);
   });
 

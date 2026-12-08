@@ -1238,6 +1238,159 @@ describe('solveFlow — highest rule when no source', () => {
   });
 });
 
+describe('solveFlow — direction from one open end (B9-T01)', () => {
+  it('sets the direction toward the one open end in Example 4a', () => {
+    const segments = [
+      segment('s1', { kind: 'port', elementId: 'Tm1', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s2', { kind: 'port', elementId: 'Tm2', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s3', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O' }),
+    ];
+    const fittings = [fitting('T'), fitting('O')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm1: 60, Tm2: 40 }, { highestWhenNoSource: true }));
+
+    expect(result.segmentDirection).toEqual({ s1: 'AtoB', s2: 'AtoB', s3: 'AtoB' });
+    expect(result.segmentCapacity).toEqual({ s1: 60, s2: 40, s3: 100 });
+    expect(result.fittingCapacity).toEqual({ T: 100, O: 100 });
+    expect(result.totalCapacity).toBe(100);
+    expect('noSource' in result).toBe(false);
+  });
+
+  it('sets the direction the other way when the endpoints of Example 4a are swapped', () => {
+    const segments = [
+      segment('s1', { kind: 'fitting', fittingId: 'T' }, { kind: 'port', elementId: 'Tm1', portId: 'p1' }),
+      segment('s2', { kind: 'fitting', fittingId: 'T' }, { kind: 'port', elementId: 'Tm2', portId: 'p1' }),
+      segment('s3', { kind: 'fitting', fittingId: 'O' }, { kind: 'fitting', fittingId: 'T' }),
+    ];
+    const fittings = [fitting('T'), fitting('O')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm1: 60, Tm2: 40 }, { highestWhenNoSource: true }));
+
+    expect(result.segmentDirection).toEqual({ s1: 'BtoA', s2: 'BtoA', s3: 'BtoA' });
+    expect(result.segmentCapacity).toEqual({ s1: 60, s2: 40, s3: 100 });
+    expect(result.fittingCapacity).toEqual({ T: 100, O: 100 });
+    expect(result.totalCapacity).toBe(100);
+    expect('noSource' in result).toBe(false);
+  });
+
+  it('sets the direction toward the open end O1 in Example 1c, and toward T on the terminal branch', () => {
+    const segments = [
+      segment('main', { kind: 'port', elementId: 'Tm', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s1', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O1' }),
+      segment('s2', { kind: 'fitting', fittingId: 'T' }, { kind: 'port', elementId: 'Tm2', portId: 'p1' }),
+    ];
+    const fittings = [fitting('T'), fitting('O1')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm: 100, Tm2: 50 }, { highestWhenNoSource: true }));
+
+    expect(result.segmentDirection).toEqual({ main: 'AtoB', s1: 'AtoB', s2: 'BtoA' });
+    expect(result.segmentCapacity).toEqual({ main: 100, s1: 150, s2: 50 });
+    expect(result.totalCapacity).toBe(150);
+  });
+
+  it('gives no direction with two open ends (Example 1)', () => {
+    const { segments, fittings } = example1Of('O1', 'O2');
+    const result = solveFlow(inputOf(segments, fittings, { Tm: 100 }, { highestWhenNoSource: true }));
+
+    expect(result.segmentDirection).toEqual({ main: null, s1: null, s2: null });
+    expect(result.noSource).toBe('highest');
+  });
+
+  it('sets the direction toward the riser fitting when the one open end is beyond it (Example 3, level 0 and level 2)', () => {
+    const segments0 = [segment('a0', { kind: 'port', elementId: 'Tm0', portId: 'p1' }, { kind: 'fitting', fittingId: 'RF0' })];
+    const level0 = solveFlow(inputOf(segments0, [fitting('RF0')], { Tm0: 100 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF0']),
+      riserSides: { RF0: [{ demand: 50, openEnds: 1 }] },
+    }));
+    expect(level0.segmentDirection).toEqual({ a0: 'AtoB' });
+    expect(level0.segmentCapacity.a0).toBe(100);
+    expect(level0.fittingCapacity.RF0).toBe(100);
+
+    const segments2 = [segment('c2', { kind: 'port', elementId: 'Tm2', portId: 'p1' }, { kind: 'fitting', fittingId: 'RF2' })];
+    const level2 = solveFlow(inputOf(segments2, [fitting('RF2')], { Tm2: 50 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF2']),
+      riserSides: { RF2: [{ demand: 100, openEnds: 1 }] },
+    }));
+    expect(level2.segmentDirection).toEqual({ c2: 'AtoB' });
+
+    const swapped = [segment('c2', { kind: 'fitting', fittingId: 'RF2' }, { kind: 'port', elementId: 'Tm2', portId: 'p1' })];
+    const level2Swapped = solveFlow(inputOf(swapped, [fitting('RF2')], { Tm2: 50 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF2']),
+      riserSides: { RF2: [{ demand: 100, openEnds: 1 }] },
+    }));
+    expect(level2Swapped.segmentDirection).toEqual({ c2: 'BtoA' });
+  });
+
+  it('sets the direction toward the open end O1 beyond a riser fitting on the level (Example 3, level 1)', () => {
+    const segments = [segment('b1', { kind: 'fitting', fittingId: 'RF1' }, { kind: 'fitting', fittingId: 'O1' })];
+    const fittings = [fitting('RF1'), fitting('O1')];
+    const result = solveFlow(inputOf(segments, fittings, {}, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF1']),
+      riserSides: {
+        RF1: [
+          { demand: 100, openEnds: 0 },
+          { demand: 50, openEnds: 0 },
+        ],
+      },
+    }));
+
+    expect(result.segmentDirection).toEqual({ b1: 'AtoB' });
+    expect(result.segmentCapacity.b1).toBe(150);
+    expect(result.fittingCapacity).toEqual({ RF1: 150, O1: 150 });
+    expect(result.riserCapacity).toBe(150);
+    expect('noSource' in result).toBe(false);
+  });
+
+  it('gives no direction for a marked fitting with no entry in riserSides', () => {
+    const segments = [
+      segment('m1', { kind: 'port', elementId: 'Tm', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('m2', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O' }),
+      segment('m3', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'RF' }),
+    ];
+    const fittings = [fitting('T'), fitting('O'), fitting('RF')];
+    const result = solveFlow(inputOf(segments, fittings, { Tm: 100 }, {
+      highestWhenNoSource: true,
+      riserFittingIds: new Set(['RF']),
+      riserDemand: { RF: 30 },
+    }));
+
+    expect(result.segmentDirection).toEqual({ m1: null, m2: null, m3: null });
+    expect(result.segmentCapacity).toEqual({ m1: 100, m2: 130, m3: 30 });
+    expect(result.fittingCapacity).toEqual({ T: 130, O: 130, RF: 30 });
+    expect(result.totalCapacity).toBe(130);
+    expect(result.riserCapacity).toBe(30);
+  });
+
+  it('gives no direction for a riser fitting with no input in notOpenEndIds', () => {
+    const segments = [segment('a1', { kind: 'fitting', fittingId: 'RF1' }, { kind: 'fitting', fittingId: 'O1' })];
+    const fittings = [fitting('RF1'), fitting('O1')];
+    const result = solveFlow(inputOf(segments, fittings, {}, {
+      highestWhenNoSource: true,
+      notOpenEndIds: new Set(['RF1']),
+    }));
+
+    expect(result.segmentDirection).toEqual({ a1: null });
+    expect(result.segmentCapacity).toEqual({ a1: 0 });
+    expect(result.fittingCapacity).toEqual({ RF1: 0, O1: 0 });
+    expect(result.totalCapacity).toBe(0);
+    expect(result.riserCapacity).toBeUndefined();
+  });
+
+  it('gives the same directions as the old rule when equipment is in the network (Example 1b)', () => {
+    const segments = [
+      segment('main', { kind: 'port', elementId: 'Tm', portId: 'p1' }, { kind: 'fitting', fittingId: 'T' }),
+      segment('s1', { kind: 'fitting', fittingId: 'T' }, { kind: 'port', elementId: 'E', portId: 'p1' }),
+      segment('s2', { kind: 'fitting', fittingId: 'T' }, { kind: 'fitting', fittingId: 'O2' }),
+    ];
+    const fittings = [fitting('T'), fitting('O2')];
+    const withFlag = solveFlow(inputOf(segments, fittings, { Tm: 100 }, { highestWhenNoSource: true, elementCategories: { E: 'equipment' } }));
+    const withoutFlag = solveFlow(inputOf(segments, fittings, { Tm: 100 }, { elementCategories: { E: 'equipment' } }));
+
+    expect(withFlag.segmentDirection).toEqual(withoutFlag.segmentDirection);
+  });
+});
+
 describe('solveFlow — sides of riser fittings', () => {
   it('gives the values of Example 2 at level 1, a riser with one side that has an open end', () => {
     const segments = [segment('a1', { kind: 'fitting', fittingId: 'RF1' }, { kind: 'fitting', fittingId: 'O1' })];

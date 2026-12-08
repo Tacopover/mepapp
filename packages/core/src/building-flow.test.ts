@@ -5,6 +5,7 @@ import type { BuildingFlowResult } from './building-flow.js';
 import type { RiserFittingFlow } from './flow.js';
 import type { NetworkType } from './network.js';
 import type { Riser, RiserMember } from './riser.js';
+import { riserSpanDirections } from './riser-arrows.js';
 import { deriveRiserFlow, type PerSheetRiserFittingFlow } from './riser-flow.js';
 import { RISER_WARNING, type RiserNetworkSummary, type SheetSummary } from './sheet-summary.js';
 
@@ -141,7 +142,7 @@ describe('solveBuildingFlow', () => {
     expect(riser.spans[0]).toMatchObject({ fromLevelId: 'l0', toLevelId: 'l1', capacity: 650, state: 'ok', complete: true });
     expect(riser.spans[1]).toMatchObject({ fromLevelId: 'l1', toLevelId: 'l2', capacity: 150, state: 'ok', complete: true });
     expect(result.groups).toHaveLength(1);
-    expect(result.groups[0]).toMatchObject({ riserIds: ['R'], total: 750, complete: true, state: 'ok', sourceLevelId: 'l0' });
+    expect(result.groups[0]).toMatchObject({ riserIds: ['R'], total: 750, complete: true, state: 'ok', sourceLevelId: 'l0', sourceKind: 'equipment' });
     expect(riser.members[0]).toMatchObject({ levelId: 'l0', role: 'source', capacityIn: 0, demandBeyond: 650 });
     expect(riser.members[1]).toMatchObject({ levelId: 'l1', role: 'entry', capacityIn: 650, demandBeyond: 150 });
     expect(riser.members[2]).toMatchObject({ levelId: 'l2', role: 'entry', capacityIn: 150, demandBeyond: 0 });
@@ -762,9 +763,10 @@ describe('solveBuildingFlow with no source (the highest rule)', () => {
     const group = result.groups[0]!;
     expect(group).toMatchObject({ state: 'ok', total: 150, complete: true });
     expect('atMost' in group).toBe(false);
-    expect(group.sourceLevelId).toBeUndefined();
+    expect(group).toMatchObject({ sourceLevelId: 'l1', sourceKind: 'openEnd' });
     const spans = result.risers.R!.spans;
     expect(spans.map((span) => span.capacity)).toEqual([100, 50]);
+    expect(spans.map((span) => span.towardSource)).toEqual(['to', 'from']);
     for (const span of spans) {
       expect(span).toMatchObject({ state: 'ok', complete: true });
       expect('atMost' in span).toBe(false);
@@ -1054,7 +1056,9 @@ describe('solveBuildingFlow towardSource', () => {
   it('matches the source on level 1 for a hand-set source level with no equipment', () => {
     const { summaries } = threeLevels([100, 500, 150], [false, false, false]);
     const file = fileWith([makeRiser('R', [member(0), member(1), member(2)], { sourceLevelId: 'l1' })]);
-    const spans = solveBuildingFlow(file, summaries).risers.R!.spans;
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ sourceKind: 'handset' });
+    const spans = result.risers.R!.spans;
     expect(spans[0]!.towardSource).toBe('to');
     expect(spans[1]!.towardSource).toBe('from');
   });
@@ -1115,7 +1119,7 @@ describe('solveBuildingFlow towardSource', () => {
     for (const span of result.risers.R!.spans) expect(span.towardSource).toBeUndefined();
   });
 
-  it('leaves towardSource undefined on the spans of the highest rule with one open end on L1', () => {
+  it('sets towardSource on the spans of the highest rule with one open end on L1', () => {
     const file = fileWith([makeRiser('R', [member(0), member(1), member(2)])]);
     const summaries = summariesOf(
       summary('p0', [entry(['f'], 100, false, { openEnds: 0 })]),
@@ -1123,7 +1127,7 @@ describe('solveBuildingFlow towardSource', () => {
       summary('p2', [entry(['f'], 50, false, { openEnds: 0 })]),
     );
     const result = solveBuildingFlow(file, summaries);
-    for (const span of result.risers.R!.spans) expect(span.towardSource).toBeUndefined();
+    expect(result.risers.R!.spans.map((span) => span.towardSource)).toEqual(['to', 'from']);
   });
 
   it('leaves towardSource undefined on the spans of a loop', () => {
@@ -1138,5 +1142,224 @@ describe('solveBuildingFlow towardSource', () => {
     const result = solveBuildingFlow(file, summaries);
     expect(result.risers.A!.spans[0]!.towardSource).toBeUndefined();
     expect(result.risers.B!.spans[0]!.towardSource).toBeUndefined();
+  });
+});
+
+describe('solveBuildingFlow from one open end (B9-T01)', () => {
+  function open(terminals: [number, number, number], openEnds: [number | undefined, number | undefined, number | undefined]) {
+    const file = fileWith([makeRiser('R', [member(0), member(1), member(2)])]);
+    const entryOf = (index: 0 | 1 | 2) =>
+      entry(['f'], terminals[index], false, openEnds[index] === undefined ? {} : { openEnds: openEnds[index] });
+    const summaries = summariesOf(summary('p0', [entryOf(0)]), summary('p1', [entryOf(1)]), summary('p2', [entryOf(2)]));
+    return { file, summaries };
+  }
+
+  const supplyOf = () => vent;
+  const returnOf = () => ({ ...vent, flowSense: 'return' as const });
+
+  it('a riser of two levels with the open end on the upper level makes that level the source', () => {
+    const file = fileWith([makeRiser('R', [member(0), member(1)])], { levelCount: 2 });
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 150, false, { openEnds: 0 })]),
+      summary('p1', [entry(['f'], 0, false, { openEnds: 1 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', total: 150, complete: true, sourceLevelId: 'l1', sourceKind: 'openEnd' });
+    expect('atMost' in result.groups[0]!).toBe(false);
+    const span = result.risers.R!.spans[0]!;
+    expect(span).toMatchObject({ capacity: 150, state: 'ok', complete: true, towardSource: 'to' });
+    expect('atMost' in span).toBe(false);
+    const [m0, m1] = result.risers.R!.members;
+    expect(m0).toMatchObject({ role: 'open', demandBeyond: 0, sides: [{ demand: 0, openEnds: 1 }] });
+    expect(m1).toMatchObject({ role: 'open', demandBeyond: 150, sides: [{ demand: 150, openEnds: 0 }] });
+    expect(riserSpanDirections(file, result, supplyOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'down' }]);
+    expect(riserSpanDirections(file, result, returnOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'up' }]);
+  });
+
+  it('a riser of two levels with the open end on the lower level makes that level the source', () => {
+    const file = fileWith([makeRiser('R', [member(0), member(1)])], { levelCount: 2 });
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 0, false, { openEnds: 1 })]),
+      summary('p1', [entry(['f'], 150, false, { openEnds: 0 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l0', sourceKind: 'openEnd' });
+    expect(result.risers.R!.spans[0]).toMatchObject({ capacity: 150, towardSource: 'from' });
+    expect(riserSpanDirections(file, result, supplyOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'up' }]);
+    expect(riserSpanDirections(file, result, returnOf).R).toEqual([{ fromLevelId: 'l0', toLevelId: 'l1', direction: 'down' }]);
+  });
+
+  it('an open end on the middle level points the spans away from it', () => {
+    const { file, summaries } = open([100, 0, 50], [0, 1, 0]);
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l1', sourceKind: 'openEnd' });
+    const spans = result.risers.R!.spans;
+    expect(spans.map((span) => span.capacity)).toEqual([100, 50]);
+    expect(spans.map((span) => span.towardSource)).toEqual(['to', 'from']);
+    expect(riserSpanDirections(file, result, supplyOf).R!.map((span) => span.direction)).toEqual(['down', 'up']);
+  });
+
+  it('an open end on the top level makes that level the source of every span', () => {
+    const { file, summaries } = open([100, 50, 0], [0, 0, 1]);
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l2', sourceKind: 'openEnd' });
+    expect(result.risers.R!.spans.map((span) => span.towardSource)).toEqual(['to', 'to']);
+  });
+
+  it('two risers of one group with the open end on the top level point both spans to it', () => {
+    const file = fileWith([
+      makeRiser('A', [member(0, 'a'), member(1, 'a')]),
+      makeRiser('B', [member(1, 'b'), member(2, 'b')]),
+    ]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['a'], 100, false, { openEnds: 0 })]),
+      summary('p1', [entry(['a', 'b'], 300, false, { openEnds: 0 })]),
+      summary('p2', [entry(['b'], 50, false, { openEnds: 1 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups).toHaveLength(1);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l2', sourceKind: 'openEnd' });
+    expect(result.risers.A!.spans[0]).toMatchObject({ capacity: 100, towardSource: 'to' });
+    expect(result.risers.B!.spans[0]).toMatchObject({ capacity: 400, towardSource: 'to' });
+  });
+
+  it('a level with no stored summary and a live summary gives the same result', () => {
+    const file = fileWith([makeRiser('R', [member(0), member(1), member(2)])]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 100, false, { openEnds: 0 })]),
+      summary('p2', [entry(['f'], 50, false, { openEnds: 0 })]),
+    );
+    const live: RiserNetworksLive = { projectUuid: 'p1', riserNetworks: [entry(['f'], 0, false, { openEnds: 1 })] };
+    const result = solveBuildingFlow(file, summaries, live);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', total: 150, sourceLevelId: 'l1', sourceKind: 'openEnd' });
+    const spans = result.risers.R!.spans;
+    expect(spans.map((span) => span.capacity)).toEqual([100, 50]);
+    expect(spans.map((span) => span.towardSource)).toEqual(['to', 'from']);
+  });
+
+  it('a marked riser fitting with no riser input gives no source direction', () => {
+    const file = fileWith([makeRiser('R', [member(0), member(1)])], { levelCount: 2 });
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 150, false, { openEnds: 0 })]),
+      summary('p1', [entry(['f', 'g'], 0, false, { openEnds: 1 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    const group = result.groups[0]!;
+    expect(group).toMatchObject({ state: 'ok', total: 150 });
+    expect('sourceLevelId' in group).toBe(false);
+    expect('sourceKind' in group).toBe(false);
+    const span = result.risers.R!.spans[0]!;
+    expect(span).toMatchObject({ capacity: 150, state: 'ok' });
+    expect('towardSource' in span).toBe(false);
+  });
+
+  it('a missing summary keeps the group unknown with no source direction', () => {
+    const { file, summaries } = open([100, 0, 50], [0, 1, 0]);
+    summaries.delete('p2');
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'unknown' });
+    expect('sourceLevelId' in result.groups[0]!).toBe(false);
+    for (const span of result.risers.R!.spans) expect('towardSource' in span).toBe(false);
+  });
+
+  it('two open ends and no open end keep the old result without a source direction', () => {
+    const two = open([100, 0, 50], [0, 1, 1]);
+    const twoResult = solveBuildingFlow(two.file, two.summaries);
+    expect(twoResult.groups[0]).toMatchObject({ state: 'ok', atMost: true });
+    expect('sourceLevelId' in twoResult.groups[0]!).toBe(false);
+    expect('sourceKind' in twoResult.groups[0]!).toBe(false);
+    for (const span of twoResult.risers.R!.spans) expect('towardSource' in span).toBe(false);
+
+    const none = open([100, 0, 50], [0, 0, 0]);
+    const noneResult = solveBuildingFlow(none.file, none.summaries);
+    expect(noneResult.groups[0]).toMatchObject({ state: 'unknown' });
+    expect('sourceLevelId' in noneResult.groups[0]!).toBe(false);
+    for (const span of noneResult.risers.R!.spans) expect('towardSource' in span).toBe(false);
+  });
+
+  it('a riser warning on the middle level gives no source direction', () => {
+    const { file } = open([100, 0, 50], [0, 1, 0]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 100, false, { openEnds: 0 })]),
+      summary('p1', [entry(['f'], 0, false, { openEnds: 1, warnings: [RISER_WARNING] })]),
+      summary('p2', [entry(['f'], 50, false, { openEnds: 0 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'unknown' });
+    expect('sourceLevelId' in result.groups[0]!).toBe(false);
+    for (const span of result.risers.R!.spans) expect('towardSource' in span).toBe(false);
+  });
+
+  it('a loop with one open end gives no source direction', () => {
+    const file = fileWith([
+      makeRiser('A', [member(0, 'a'), member(1, 'a')]),
+      makeRiser('B', [member(0, 'b'), member(1, 'b')]),
+    ]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['a', 'b'], 100, false, { openEnds: 1 })]),
+      summary('p1', [entry(['a', 'b'], 500, false, { openEnds: 0 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'unknown' });
+    expect('sourceLevelId' in result.groups[0]!).toBe(false);
+    expect(result.risers.A!.spans[0]!.towardSource).toBeUndefined();
+    expect(result.risers.B!.spans[0]!.towardSource).toBeUndefined();
+  });
+
+  it('two equipment levels and one open end elsewhere give no source direction', () => {
+    const { file } = open([100, 500, 150], [0, 1, 0]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 100, true, { openEnds: 0 })]),
+      summary('p1', [entry(['f'], 500, false, { openEnds: 1 })]),
+      summary('p2', [entry(['f'], 150, true, { openEnds: 0 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'unknown' });
+    expect('sourceLevelId' in result.groups[0]!).toBe(false);
+    expect('sourceKind' in result.groups[0]!).toBe(false);
+    for (const span of result.risers.R!.spans) expect('towardSource' in span).toBe(false);
+  });
+
+  it('equipment wins over an open end on another level', () => {
+    const file = fileWith([makeRiser('R', [member(0), member(1), member(2)])]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 100, true, { openEnds: 0 })]),
+      summary('p1', [entry(['f'], 0, false, { openEnds: 1 })]),
+      summary('p2', [entry(['f'], 50, false, { openEnds: 0 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l0', sourceKind: 'equipment' });
+    expect(result.risers.R!.spans.map((span) => span.towardSource)).toEqual(['from', 'from']);
+  });
+
+  it('a hand-set main level wins over an open end', () => {
+    const file = fileWith([makeRiser('R', [member(0), member(1), member(2)], { sourceLevelId: 'l2' })]);
+    const summaries = summariesOf(
+      summary('p0', [entry(['f'], 100, false, { openEnds: 0 })]),
+      summary('p1', [entry(['f'], 0, false, { openEnds: 1 })]),
+      summary('p2', [entry(['f'], 50, false, { openEnds: 0 })]),
+    );
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', sourceLevelId: 'l2', sourceKind: 'handset' });
+    expect(result.risers.R!.spans.map((span) => span.towardSource)).toEqual(['to', 'to']);
+  });
+
+  it('K = 1 keeps the capacity numbers of the old rule', () => {
+    const { file, summaries } = open([100, 0, 50], [0, 1, 0]);
+    const result = solveBuildingFlow(file, summaries);
+    expect(result.risers.R!.spans).toMatchObject([
+      { capacity: 100, state: 'ok', complete: true },
+      { capacity: 50, state: 'ok', complete: true },
+    ]);
+    expect(result.groups[0]).toMatchObject({ state: 'ok', total: 150, complete: true });
+    expect(result.risers.R!.members[0]).toMatchObject({ role: 'open', demandBeyond: 50, sides: [{ demand: 50, openEnds: 1 }] });
+    expect(result.risers.R!.members[1]).toMatchObject({
+      role: 'open',
+      demandBeyond: 150,
+      sides: [
+        { demand: 100, openEnds: 0 },
+        { demand: 50, openEnds: 0 },
+      ],
+    });
   });
 });
