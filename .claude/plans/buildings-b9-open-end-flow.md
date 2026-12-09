@@ -97,6 +97,8 @@ One task lead for each task. `ux-designer` first for T03. Tests first for core.
 
 ### B9-T04 (Windows test script and records)
 
+- Status: done (commit 61b36cc). Test script: `.claude/plans/buildings-b9-test.md`. The Excel string says "Inferred from the only open end". The old check `b7-t09c2b-journey-1` also failed on master 0d98510 (old text); fixed, 31 of 31. Part B9 state `done`: waiting for the Windows test and the word of the user to merge.
+
 - A short test file `.claude/plans/buildings-b9-test.md` (or a part in `buildings-b8-test.md`): the scenario of the user step by step, supply and return, K = 2 stays unknown, the Risers tab words, hand-set main level wins. Ledger events, dashboard mirror, screenshots to the dashboard, plan status.
 
 ## 6. Out of scope
