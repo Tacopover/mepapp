@@ -85,8 +85,14 @@ One task lead for each task. `ux-designer` first for T03. Tests first for core.
   - F1: a START click of the Segment tool on a visible free ring of the same network type joins the riser, like the end click (`drawSegmentTool.ts` lines 79 to 186, `ringAt` only for `pendingStart`; `dragSnap.ts` line 31).
   - F2: a click on the fitting that is already the start of the pending segment makes a zero-length segment and sends no `riserAttachRequested` when the point is on a free ring (`drawSegmentTool.ts` line 135: `joinAnchor` is null when a fitting lies within 0.5 pt). Send the attach event for that fitting and make no segment.
   - F3: a right-click on a free ring that has a fitting within 0.5 pt opens the fitting menu (scene.ts about line 1070). The ring menu must open there too.
-- Not in T05: Q2 (the ring is hidden on a level with no segment of its type, D-B-63). The user decides (D-B-159).
+  - F4 (user answer D-B-159 = A, 2026-12-09): while the Segment tool is active with the riser network type, the ring shows on a level with no segment of that type. With another tool or type, D-B-63 stays.
 - The hint of T03 stays (old drawings, moved fittings).
+- Result of T05 (commit d09d1b6): done. F1 to F4 built. The join is made when the segment is made (second click). A start click on a ring of another type is refused (D-B-160). A nearer fitting or port wins for a start click (D-B-162). Render 171, ui 1400, core 2732 passed. b9-t05-check 56 passed at 1600 px and 760 px.
+- Open from T05: Redo after Undo of a join does not restore the riser member (F-B9-T05-1). Planned as B9-T06.
+
+### B9-T06 (ui or render): Redo re-attaches the riser member
+
+- Undo of "draw segment + join" removes the segment and the member. Redo brings the segment back and the riser stays unjoined (`scene.ts` `emitRiserFittingChanges` reads only fittings that are still marked). The end click and "Draw from" have the same gap. Fix: send the attach again on Redo. Tests, real-click check (draw, Undo, Redo).
 
 ### B9-T04 (Windows test script and records)
 
