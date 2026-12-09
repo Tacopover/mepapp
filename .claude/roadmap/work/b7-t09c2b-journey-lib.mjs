@@ -1,10 +1,10 @@
 // Journey tester helpers for B7-T09c-2b. Controls are found by visible label and role. The setup helper is used for setup only.
-import { open } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/browser/lib.mjs';
-import { screenOfCentered as screenOf } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/work/b7-t04b-lib.mjs';
-import { setup, EXAMPLE5, TYPE } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/work/b7-t09c2b-setup.mjs';
+import { open } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/browser/lib.mjs';
+import { screenOfCentered as screenOf } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/work/b7-t04b-lib.mjs';
+import { setup, EXAMPLE5, TYPE } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/work/b7-t09c2b-setup.mjs';
 
 export { EXAMPLE5, TYPE };
-export const SHOTS = '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/work/shots/b7-t09c2b/';
+export const SHOTS = '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/work/shots/b7-t09c2b/';
 export const WIDTHS = [1600, 1100, 760];
 
 export async function begin(levelSpecs = EXAMPLE5, type = TYPE) {

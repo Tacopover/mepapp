@@ -1,8 +1,8 @@
 // B7-T04b: screen position of a page point after the view was moved so that the point is in the middle of the canvas.
 // The view move is setup only (the checks click the real canvas afterwards).
-import { screenOf } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/browser/r3-lib.mjs';
+import { screenOf } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/browser/r3-lib.mjs';
 
-export { placeOneStamp } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/browser/r3-lib.mjs';
+export { placeOneStamp } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/browser/r3-lib.mjs';
 
 export async function screenOfCentered(page, p) {
   await page.evaluate((p) => {

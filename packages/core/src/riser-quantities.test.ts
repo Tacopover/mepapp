@@ -625,14 +625,14 @@ describe('riserTable with the flow from one open end', () => {
     return solveBuildingFlow(file, summaries);
   }
 
-  it('gives the direction, the open end level and From the open end for a riser with one open end', () => {
+  it('gives the direction, the open end level and Inferred from the only open end for a riser with one open end', () => {
     const file = linkedFile([makeRiser('R', [member(0), member(1)])]);
     const flow = solveWith(file, [entry(100, 0), entry(0, 1)]);
     const table = riserTable(file, () => null, { flow });
     expect(table.rows).toHaveLength(1);
     expect(cellOf(table, 0, 'Flow direction')).toBe('down');
     expect(cellOf(table, 0, 'Source level')).toBe('Ground');
-    expect(cellOf(table, 0, 'Flow set by')).toBe('From the open end');
+    expect(cellOf(table, 0, 'Flow set by')).toBe('Inferred from the only open end');
   });
 
   it('gives Set by hand and the hand-set level for a riser with a hand-set source level', () => {
@@ -657,7 +657,7 @@ describe('riserTable with the flow from one open end', () => {
     const table = riserTable(file, () => null, { flow });
     expect(cellOf(table, 0, 'Flow direction')).toBe('down');
     expect(cellOf(table, 0, 'Source level')).toBe('Ground');
-    expect(cellOf(table, 0, 'Flow set by')).toBe('From the open end');
+    expect(cellOf(table, 0, 'Flow set by')).toBe('Inferred from the only open end');
   });
 
   it('gives the same source level and direction to two risers that share one open end', () => {
@@ -692,7 +692,7 @@ describe('riserTable with the flow from one open end', () => {
     expect(table.rows).toHaveLength(2);
     for (const row of [0, 1]) {
       expect(cellOf(table, row, 'Source level')).toBe('First');
-      expect(cellOf(table, row, 'Flow set by')).toBe('From the open end');
+      expect(cellOf(table, row, 'Flow set by')).toBe('Inferred from the only open end');
       expect(cellOf(table, row, 'Flow direction')).toBe('down');
     }
   });

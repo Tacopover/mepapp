@@ -1,5 +1,5 @@
 // Journey 1 (J1, J2, J3 second path): Example 5, no equipment, at 1600 / 1100 / 760 px.
-import { begin } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/work/b7-t09c2b-journey-lib.mjs';
+import { begin } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/work/b7-t09c2b-journey-lib.mjs';
 const j = await begin();
 const { page, dlg, snap, openRisersTab, closeDialog, dlgLines, idle, check, overflow, activate, clickFittingOnCanvas } = j;
 const H = { 1600: 1000, 1100: 900, 760: 900 };
@@ -17,6 +17,7 @@ const expected = [
   'Capacity',
   'Main level: not known yet (no source level)',
   'Connected total: 750 m³/h (no concurrency factor)',
+  'Set by hand',
   'Level 0 to Level 1',
   'at most 650 m³/h',
   'Level 1 to Level 2',
@@ -106,7 +107,7 @@ for (const w of [1600, 1100, 760]) {
   await activate('l1.pdf');
   await clickFittingOnCanvas();
   const info = await page.evaluate(() => {
-    const all = [...document.querySelectorAll('*')].filter((e) => e.children.length === 0 && /Riser R1|Main level|Connected total|No source level/.test(e.textContent || ''));
+    const all = [...document.querySelectorAll('*')].filter((e) => e.children.length === 0 && /Riser R1|Main level|Connected total|No source level|not known yet/.test(e.textContent || ''));
     return all.map((e) => ({ t: e.textContent.trim().slice(0, 200), sw: e.scrollWidth, cw: e.clientWidth }));
   });
   console.log('PROPS', w, JSON.stringify(info));

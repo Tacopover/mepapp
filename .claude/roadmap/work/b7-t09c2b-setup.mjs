@@ -1,9 +1,9 @@
 // Setup for B7-T09c-2b: Example 5 of the open-ends plan. 3 levels from real PDFs, one riser, terminals 100 / 300+200 / 150, one open end on each level, NO equipment.
 // Uses the scene API and the dev hook for setup only.
-import { placeOneStamp } from '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/browser/r3-lib.mjs';
+import { placeOneStamp } from '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/browser/r3-lib.mjs';
 
-const W = '/root/MepApp/.claude/worktrees/buildings-b7/fixtures/pdfs/';
-export const SHOTS = '/root/MepApp/.claude/worktrees/buildings-b7/.claude/roadmap/work/shots/b7-t09c2b/';
+const W = '/root/MepApp/.claude/worktrees/buildings-b8/fixtures/pdfs/';
+export const SHOTS = '/root/MepApp/.claude/worktrees/buildings-b8/.claude/roadmap/work/shots/b7-t09c2b/';
 export const TYPE = { id: 'supply-air', name: 'Supply Air', discipline: 'ventilation', units: 'CFM', defaultCapacity: 400, color: '#2196f3', lineWidthPt: 2, linePattern: 'solid', flowUnit: 'm³/h' };
 
 /** `levelSpecs`: [{ pdf, name, terminals: number[], openEnd: boolean, equipment?: boolean }] for the three levels. */

@@ -151,7 +151,7 @@ export function riserTable(
     const flowSetBy = setByHand
       ? 'Set by hand'
       : openEnd !== undefined
-        ? 'From the open end'
+        ? 'Inferred from the only open end'
         : derivedFlow && (derivedFlow.fromSolve || derivedFlow.sourceLevelId !== undefined)
           ? 'From the flow solve'
           : 'Not known yet';
