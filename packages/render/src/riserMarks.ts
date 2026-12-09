@@ -42,6 +42,33 @@ export function riserIdsTouchedBySegments(segments: readonly Segment[], marks: R
   return riserIds;
 }
 
+/**
+ * The marks of the fittings that an Undo removed (the member of the riser goes with them). A Redo that brings such a fitting back
+ * reads them out once, so the scene can ask for the join again. The key is the document id and the fitting id.
+ */
+export class UndoneRiserMarks {
+  private readonly marks = new Map<string, { documentId: string; fittingId: string; mark: RiserMark }>();
+
+  record(documentId: string, fittingId: string, mark: RiserMark): void {
+    this.marks.set(`${documentId}|${fittingId}`, { documentId, fittingId, mark });
+  }
+
+  /** The recorded marks of `documentId` whose fitting exists in `state` again. Each one is removed from the record. */
+  takeRestored(documentId: string, state: DrawingState): { fittingId: string; mark: RiserMark }[] {
+    const restored: { fittingId: string; mark: RiserMark }[] = [];
+    for (const [key, entry] of this.marks) {
+      if (entry.documentId !== documentId || !state.fittings[entry.fittingId]) continue;
+      this.marks.delete(key);
+      restored.push({ fittingId: entry.fittingId, mark: entry.mark });
+    }
+    return restored;
+  }
+
+  clear(): void {
+    this.marks.clear();
+  }
+}
+
 /** Moves one fitting to `to` and re-seats the attached segments (recomputeAttachedSegments with the given portGroups). Clears the route mark (routedBy) of the moved fitting and of the segments that end at it, like a hand drag does. Returns the new state, or null when the fitting does not exist. Returns the same state object when the position is already equal. */
 export function moveFittingInState(state: DrawingState, fittingId: string, to: Vec2, portGroups: readonly PortGroup[]): DrawingState | null {
   const fitting = state.fittings[fittingId];

@@ -162,7 +162,7 @@ import { WallDebugData, drawWallDebug, drawWallDebugHighlight, setWallDebugGroup
 import { createRoomCommand, deleteRoomsCommand, replaceRoomsCommand, updateRoomCommand } from './roomCommands.js';
 import { DEFAULT_NETWORK_TYPE, SketchDocument, type DocumentSummary, type DrawingState } from './document.js';
 import { clearStampLabels, syncStampLabels } from './stampLabels.js';
-import { fittingContextIn, moveFittingInState, retagRunInState, riserConflictsIn, riserIdsTouchedBySegments, type FittingContext, type RiserConflict, type RiserMark } from './riserMarks.js';
+import { fittingContextIn, moveFittingInState, retagRunInState, riserConflictsIn, riserIdsTouchedBySegments, UndoneRiserMarks, type FittingContext, type RiserConflict, type RiserMark } from './riserMarks.js';
 import { riserSolveOptionsFor } from './riserFlowInputs.js';
 import { applyNetworkTypePatch, type NetworkTypePatch } from './networkTypePatch.js';
 import { flowArrowEnds, segmentFlowSense } from './flowArrow.js';
@@ -743,6 +743,8 @@ export class SketchScene {
   private routeMarkers: RouteMarker[] = [];
   /** Scene-level: the riser marks of the active document, keyed by fitting id. Not part of the document, never saved. */
   private riserMarks: Map<string, RiserMark> = new Map();
+  /** Scene-level: the riser marks that an Undo removed, read out by a Redo that brings the fitting back. Not part of the document. */
+  private undoneRiserMarks = new UndoneRiserMarks();
   /** Scene-level: the riser flow numbers of the active document, keyed by fitting id. Not part of the document, never saved. */
   private riserFlowInputs: Map<string, RiserFlowInput> = new Map();
   /** Scene-level: the free riser anchors of the shown page. Not part of the document, never saved. */
@@ -1215,6 +1217,7 @@ export class SketchScene {
     this.roomPreview = null;
     this.circuitToolHover = null;
     this.riserMarks = new Map();
+    this.undoneRiserMarks.clear();
     this.riserFlowInputs = new Map();
     this.riserAnchors = [];
     this.riserAnchorRefusal = null;
@@ -1344,6 +1347,7 @@ export class SketchScene {
     for (const tool of this.toolMap.values()) tool.onDeactivate?.(this.ctx); // a pending polyline or measurement belongs to the outgoing document
     this.drag = { kind: 'none' };
     this.riserMarks = new Map();
+    this.undoneRiserMarks.clear();
     this.riserFlowInputs = new Map();
     this.riserAnchors = [];
     this.riserAnchorRefusal = null;
@@ -3358,7 +3362,17 @@ export class SketchScene {
     for (const [fittingId, from] of before) {
       const to = after.get(fittingId) ?? null;
       if (from?.x === to?.x && from?.y === to?.y) continue;
+      if (cause === 'undo' && to === null) {
+        const mark = this.riserMarks.get(fittingId);
+        // Redo must join the riser again, so the mark is kept for it.
+        if (mark) this.undoneRiserMarks.record(this.doc.id, fittingId, mark);
+      }
       this.emitter.emit('riserFittingChanged', { fittingId, from, to, cause });
+    }
+    if (cause === 'redo') {
+      for (const { fittingId, mark } of this.undoneRiserMarks.takeRestored(this.doc.id, this.doc.drawingHistory.getState())) {
+        this.emitter.emit('riserAttachRequested', { riserId: mark.riserId, fittingId, segmentId: null, anchorPt: { x: mark.anchorPt.x, y: mark.anchorPt.y } });
+      }
     }
   }
 

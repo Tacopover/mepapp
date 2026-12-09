@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CommandManager, Transaction, splitSegmentAtFitting, type Fitting, type Segment, type Vec2 } from '@mepapp/core';
 import type { DrawingState } from './document.js';
-import { fittingContextIn, moveFittingInState, networkTypeForSegmentFromFitting, retagRunInState, riserConflictsIn, riserIdsTouchedBySegments, type RiserMark } from './riserMarks.js';
+import { fittingContextIn, moveFittingInState, networkTypeForSegmentFromFitting, retagRunInState, riserConflictsIn, riserIdsTouchedBySegments, UndoneRiserMarks, type RiserMark } from './riserMarks.js';
 
 function fitting(id: string, position: Vec2, pageIndex = 0, routedBy?: 'route'): Fitting {
   return { id, pageIndex, position, kind: 'junction', ...(routedBy ? { routedBy } : {}) };
@@ -294,5 +294,30 @@ describe('networkTypeForSegmentFromFitting', () => {
 
   it('takes the active type for a missing fitting', () => {
     expect(networkTypeForSegmentFromFitting(makeState(), 'missing', noMarks, 'return-air')).toBe('return-air');
+  });
+});
+
+describe('UndoneRiserMarks', () => {
+  const mark: RiserMark = { riserId: 'r1', name: 'R', networkTypeId: 'supply-air', anchorPt: { x: 1, y: 2 } };
+
+  it('returns nothing for a fitting that is still absent and keeps the record', () => {
+    const undone = new UndoneRiserMarks();
+    undone.record('doc', 'f9', mark);
+    expect(undone.takeRestored('doc', makeState())).toEqual([]);
+    expect(undone.takeRestored('doc', makeState({ fittings: { f9: fitting('f9', { x: 5, y: 5 }) } }))).toEqual([{ fittingId: 'f9', mark }]);
+  });
+
+  it('returns a restored fitting once', () => {
+    const undone = new UndoneRiserMarks();
+    undone.record('doc', 'f1', mark);
+    const state = makeState();
+    expect(undone.takeRestored('doc', state)).toEqual([{ fittingId: 'f1', mark }]);
+    expect(undone.takeRestored('doc', state)).toEqual([]);
+  });
+
+  it('does not return a record of another document', () => {
+    const undone = new UndoneRiserMarks();
+    undone.record('other', 'f1', mark);
+    expect(undone.takeRestored('doc', makeState())).toEqual([]);
   });
 });
