@@ -77,6 +77,17 @@ One task lead for each task. `ux-designer` first for T03. Tests first for core.
 - Run the real-click check also with no building file loaded and with a missing level (no direction there, D-B-94).
 - `ux-designer` first, `journey-tester` and `ui-reviewer` last.
 
+- Result of T03 (commit 6f0d85c): the cause of the user report is that the segment on Level 1 was NOT joined to the riser. A start click of the Segment tool on the ring makes a plain fitting (`drawSegmentTool.ts` line 79: the ring is read only for a pending end). The ring stays on screen, so the segment looks joined. Level 1 then holds an isolated network: "at most 0", no direction. T03 added a hint in the Properties panel ("This network is not joined to riser R. ..."). T01 and T02 code is correct in all joined cases (capacity 300, inferred direction, with a stored summary too).
+
+### B9-T05 (render): a start click on a free ring joins the riser
+
+- Cause fix for the user report, from the findings of T03. All in `packages/render` (and its tests, a browser check):
+  - F1: a START click of the Segment tool on a visible free ring of the same network type joins the riser, like the end click (`drawSegmentTool.ts` lines 79 to 186, `ringAt` only for `pendingStart`; `dragSnap.ts` line 31).
+  - F2: a click on the fitting that is already the start of the pending segment makes a zero-length segment and sends no `riserAttachRequested` when the point is on a free ring (`drawSegmentTool.ts` line 135: `joinAnchor` is null when a fitting lies within 0.5 pt). Send the attach event for that fitting and make no segment.
+  - F3: a right-click on a free ring that has a fitting within 0.5 pt opens the fitting menu (scene.ts about line 1070). The ring menu must open there too.
+- Not in T05: Q2 (the ring is hidden on a level with no segment of its type, D-B-63). The user decides (D-B-159).
+- The hint of T03 stays (old drawings, moved fittings).
+
 ### B9-T04 (Windows test script and records)
 
 - A short test file `.claude/plans/buildings-b9-test.md` (or a part in `buildings-b8-test.md`): the scenario of the user step by step, supply and return, K = 2 stays unknown, the Risers tab words, hand-set main level wins. Ledger events, dashboard mirror, screenshots to the dashboard, plan status.
