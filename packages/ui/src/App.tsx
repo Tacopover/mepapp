@@ -99,8 +99,8 @@ import { NetworkTypeEditorDialog, type NetworkTypeEditPatch } from './components
 import { useBuilding } from './useBuilding.js';
 import { useBuildingRisers } from './useBuildingRisers.js';
 import { useRiserFlowInputs } from './useRiserFlowInputs.js';
-import { riserOfFitting } from './riserActions.js';
-import { risersOfNetwork, segmentRiserHint } from './riserSegmentHint.js';
+import { activeSheetOf, buildRiserAnchors, riserOfFitting } from './riserActions.js';
+import { notJoinedHintFor, risersOfNetwork, segmentRiserHint } from './riserSegmentHint.js';
 import { capacityViewOf, fittingRiserLinesOf } from './riserCapacity.js';
 import { checkOpenedDocument } from './documentIdentity.js';
 import { pathOfTarget } from './buildingPdfInfo.js';
@@ -2057,6 +2057,30 @@ export function MepSketchApp({
     return segmentRiserHint(names);
   }, [buildingHook.building?.file, riserFlow, selectedSegment]);
 
+  const notJoinedHintLine = useMemo(() => {
+    const file = buildingHook.building?.file;
+    const scene = sceneRef.current;
+    if (!file || !scene || (!selectedSegment && !selectedFitting)) return null;
+    const sheet = activeSheetOf(file, activeDoc?.projectUuid ?? null, pageIndex);
+    const size = scene.getDisplayedPageSize();
+    if (!sheet || !size) return null;
+    const shown = { ...size, pageUnitsPerRealUnit: scene.getCalibration()?.pageUnitsPerRealUnit ?? null };
+    const rings = buildRiserAnchors(file, sheet, shown);
+    const { segments, fittings, portGroups } = scene.getConnectivity();
+    const networks = computeNetworks({ segments, fittings, portGroups });
+    const network = selectedSegment
+      ? networks.find((item) => item.segmentIds.includes(selectedSegment.id))
+      : networks.find((item) => item.fittingIds.includes(selectedFitting?.id ?? ''));
+    if (!network) return null;
+    if (risersOfNetwork(file, sheet.id, network.fittingIds).length > 0) return null;
+    if (selectedFitting && riserOfFitting(file, sheet.id, selectedFitting.id) !== null) return null;
+    const positions = scene
+      .getConnectivity(pageIndex)
+      .fittings.filter((fitting) => network.fittingIds.includes(fitting.id))
+      .map((fitting) => fitting.position);
+    return notJoinedHintFor(rings, network.networkTypeId, positions);
+  }, [buildingHook.building?.file, activeDoc?.projectUuid, pageIndex, calibration, selectedSegment, selectedFitting]);
+
   const fittingNetworkTypeId = useMemo(() => {
     const scene = sceneRef.current;
     if (!scene || !selectedFitting) return null;
@@ -2160,6 +2184,7 @@ export function MepSketchApp({
         riserLines={riserLines}
         riserArrows={riserArrows}
         segmentRiserHint={segmentRiserHintLine}
+        notJoinedHint={notJoinedHintLine}
         fittingNetworkTypeId={fittingNetworkTypeId}
         networkTypes={networkTypes}
         customPropertyDefs={customPropertyDefs}

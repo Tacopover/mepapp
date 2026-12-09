@@ -213,3 +213,48 @@ describe('PropertiesPanel riser arrows', () => {
     expect(html).not.toContain('data-testid="riser-arrow-picker"');
   });
 });
+
+describe('PropertiesPanel not joined hint', () => {
+  const text = 'This network is not joined to riser R1. Use the Segment tool. Click the end of this network next to the dashed ring. Then click the ring.';
+
+  it('shows the not joined hint for a segment', () => {
+    const html = render({ selectedSegment: segment({ solvedNoSource: undefined }), notJoinedHint: text });
+    expect(hintOf(html, 'props-not-joined-hint')).toBe(text);
+  });
+
+  it('shows only the riser hint when a segment has both hints', () => {
+    const html = render({ selectedSegment: segment({ solvedNoSource: undefined }), segmentRiserHint: 'RISER HINT', notJoinedHint: text });
+    expect(html).toContain('data-testid="props-segment-riser-hint"');
+    expect(html).not.toContain('props-not-joined-hint');
+  });
+
+  it('orders the at most hint, the not joined hint and the Network Type row', () => {
+    const html = render({ selectedSegment: segment({ solvedNoSource: 'highest' }), notJoinedHint: text });
+    const atMost = html.indexOf('props-at-most-hint');
+    const notJoined = html.indexOf('props-not-joined-hint');
+    expect(atMost).toBeGreaterThan(-1);
+    expect(atMost).toBeLessThan(notJoined);
+    expect(notJoined).toBeLessThan(html.indexOf('<label>Network Type</label>'));
+  });
+
+  it('shows the not joined hint for a fitting that is not a riser fitting', () => {
+    const html = render({ selectedFitting: fitting(), notJoinedHint: text });
+    expect(hintOf(html, 'props-not-joined-hint')).toBe(text);
+  });
+
+  it('shows no not joined hint on a riser fitting', () => {
+    const html = render({
+      selectedFitting: fitting(),
+      riserLines: { heading: 'R1', tag: null, rows: [], hints: [] },
+      notJoinedHint: text,
+    });
+    expect(html).toContain('data-testid="props-riser-section"');
+    expect(html).not.toContain('props-not-joined-hint');
+  });
+
+  it('shows no not joined hint without the prop', () => {
+    const html = render({ selectedSegment: segment({ solvedNoSource: undefined }) });
+    expect(html).not.toContain('props-not-joined-hint');
+    expect(render({ selectedFitting: fitting() })).not.toContain('props-not-joined-hint');
+  });
+});

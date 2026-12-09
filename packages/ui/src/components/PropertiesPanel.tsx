@@ -93,6 +93,8 @@ export interface PropertiesPanelProps {
   riserArrows?: { view: RingArrowsView; onChoose(pair: RiserArrowPair): void; onUseSolve(): void } | null;
   /** One hint line for the lone selected segment whose network holds a riser fitting (riserSegmentHint.ts). null or absent: no line. */
   segmentRiserHint?: string | null;
+  /** One hint line for the lone selected segment or fitting whose network is not joined to the riser next to it (riserSegmentHint.ts notJoinedHint). null or absent: no line. */
+  notJoinedHint?: string | null;
   /** The network type id of the lone selected fitting's network. Sets the source word of its no-source hint. null or absent: the neutral word. */
   fittingNetworkTypeId?: string | null;
   /** The active document's adopted network types — the selected segment's "Network Type" dropdown. */
@@ -139,6 +141,7 @@ export function PropertiesPanel({
   riserLines = null,
   riserArrows = null,
   segmentRiserHint = null,
+  notJoinedHint = null,
   fittingNetworkTypeId = null,
   networkTypes,
   customPropertyDefs,
@@ -242,7 +245,7 @@ export function PropertiesPanel({
           </div>
           {hint && <p className="mep-hint" data-testid="props-at-most-hint">{hint}</p>}
           {selectedSegment.solvedDirectionInferred && <p className="mep-hint" data-testid="props-direction-inferred-hint">Inferred from the only open end. Check the direction in Manage Buildings, tab Risers.</p>}
-          {segmentRiserHint && <p className="mep-hint" data-testid="props-segment-riser-hint">{segmentRiserHint}</p>}
+          {segmentRiserHint ? <p className="mep-hint" data-testid="props-segment-riser-hint">{segmentRiserHint}</p> : notJoinedHint ? <p className="mep-hint" data-testid="props-not-joined-hint">{notJoinedHint}</p> : null}
           <div className="mep-field-row">
             <label>Network Type</label>
             <select
@@ -368,6 +371,7 @@ export function PropertiesPanel({
             <input type="text" className={atMost ? 'mep-field-wide' : undefined} title={atMost ? capacityText : undefined} value={capacityText} disabled />
           </div>
           {hint && !riserLines && <p className="mep-hint" data-testid="props-at-most-hint">{hint}</p>}
+          {notJoinedHint && !riserLines && <p className="mep-hint" data-testid="props-not-joined-hint">{notJoinedHint}</p>}
         </div>
         {riserLines && (
           <div className="mep-section" data-testid="props-riser-section">

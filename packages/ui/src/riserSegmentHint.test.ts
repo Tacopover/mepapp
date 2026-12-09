@@ -1,6 +1,6 @@
 import type { BuildingFile, NetworkType, Riser, RiserMember } from '@mepapp/core';
 import { describe, expect, it } from 'vitest';
-import { risersOfNetwork, segmentRiserHint } from './riserSegmentHint.js';
+import { nearestFreeRing, nearestFreeRingName, notJoinedHint, notJoinedHintFor, notJoinedOnRingHint, risersOfNetwork, segmentRiserHint } from './riserSegmentHint.js';
 
 const vent: NetworkType = {
   id: 'vent',
@@ -82,5 +82,100 @@ describe('segmentRiserHint', () => {
 
   it('names the several risers', () => {
     expect(segmentRiserHint(['R1', 'R2'])).toBe('This segment is on the network of risers R1, R2. Select a riser fitting to see the connected total.');
+  });
+});
+
+function ringAt(label: string, x: number, y: number, networkTypeId = vent.id) {
+  return { label, networkTypeId, anchorPt: { x, y } };
+}
+
+describe('nearestFreeRingName', () => {
+  const at = (x: number, y: number) => [{ x, y }];
+
+  it('counts a fitting at distance 59 and 60 and not 61', () => {
+    const ring = [ringAt('R1', 0, 0)];
+    expect(nearestFreeRingName(ring, vent.id, at(59, 0))).toBe('R1');
+    expect(nearestFreeRingName(ring, vent.id, at(60, 0))).toBe('R1');
+    expect(nearestFreeRingName(ring, vent.id, at(61, 0))).toBeNull();
+  });
+
+  it('ignores a ring of another network type', () => {
+    expect(nearestFreeRingName([ringAt('R1', 0, 0, 'return')], vent.id, at(10, 0))).toBeNull();
+  });
+
+  it('names the nearest of two rings', () => {
+    const rings = [ringAt('R1', 0, 0), ringAt('R2', 40, 0)];
+    expect(nearestFreeRingName(rings, vent.id, at(35, 0))).toBe('R2');
+  });
+
+  it('names the first ring in list order on a tie', () => {
+    const rings = [ringAt('R1', 0, 0), ringAt('R2', 20, 0)];
+    expect(nearestFreeRingName(rings, vent.id, at(10, 0))).toBe('R1');
+  });
+
+  it('returns null when the network has no fittings', () => {
+    expect(nearestFreeRingName([ringAt('R1', 0, 0)], vent.id, [])).toBeNull();
+  });
+
+  it('returns null when there are no rings', () => {
+    expect(nearestFreeRingName([], vent.id, at(0, 0))).toBeNull();
+  });
+
+  it('uses the fitting closest to a ring when there are several fittings', () => {
+    const fittings = [
+      { x: 500, y: 500 },
+      { x: 30, y: 0 },
+    ];
+    expect(nearestFreeRingName([ringAt('R1', 0, 0)], vent.id, fittings)).toBe('R1');
+  });
+});
+
+describe('notJoinedHint', () => {
+  it('returns the exact text for the riser name', () => {
+    expect(notJoinedHint('Supply Air riser 1')).toBe(
+      'This network is not joined to riser Supply Air riser 1. Use the Segment tool. Click the end of this network next to the dashed ring. Then click the ring.',
+    );
+  });
+});
+
+describe('nearestFreeRing', () => {
+  it('returns the name and the distance of the nearest ring', () => {
+    const rings = [ringAt('R1', 0, 0), ringAt('R2', 40, 0)];
+    expect(nearestFreeRing(rings, vent.id, [{ x: 35, y: 0 }])).toEqual({ name: 'R2', distance: 5 });
+  });
+
+  it('returns null when no ring counts', () => {
+    expect(nearestFreeRing([ringAt('R1', 0, 0)], vent.id, [{ x: 61, y: 0 }])).toBeNull();
+  });
+});
+
+describe('notJoinedHintFor', () => {
+  const at = (x: number, y: number) => [{ x, y }];
+
+  it('gives the on-ring text at distance 0, 0.4 and 0.5', () => {
+    for (const d of [0, 0.4, 0.5]) {
+      expect(notJoinedHintFor([ringAt('R1', 0, 0)], vent.id, at(d, 0))).toBe(notJoinedOnRingHint('R1'));
+    }
+  });
+
+  it('gives the first text at distance 0.6, 10 and 60', () => {
+    for (const d of [0.6, 10, 60]) {
+      expect(notJoinedHintFor([ringAt('R1', 0, 0)], vent.id, at(d, 0))).toBe(notJoinedHint('R1'));
+    }
+  });
+
+  it('gives null at distance 61', () => {
+    expect(notJoinedHintFor([ringAt('R1', 0, 0)], vent.id, at(61, 0))).toBeNull();
+  });
+
+  it('lets the nearest ring decide the text when two rings are near', () => {
+    const rings = [ringAt('R1', 0, 0), ringAt('R2', 30, 0)];
+    expect(notJoinedHintFor(rings, vent.id, at(0, 0))).toBe(notJoinedOnRingHint('R1'));
+  });
+
+  it('gives the exact on-ring text for the name Supply Air riser 1', () => {
+    expect(notJoinedOnRingHint('Supply Air riser 1')).toBe(
+      'This network is not joined to riser Supply Air riser 1. The end of this network lies on the ring. Drag this end a short way away from the ring. The hint then shows how to join it.',
+    );
   });
 });
