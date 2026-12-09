@@ -93,6 +93,7 @@ One task lead for each task. `ux-designer` first for T03. Tests first for core.
 ### B9-T06 (ui or render): Redo re-attaches the riser member
 
 - Undo of "draw segment + join" removes the segment and the member. Redo brings the segment back and the riser stays unjoined (`scene.ts` `emitRiserFittingChanges` reads only fittings that are still marked). The end click and "Draw from" have the same gap. Fix: send the attach again on Redo. Tests, real-click check (draw, Undo, Redo).
+- Result of T06 (commit e80b9ca): done. The scene keeps the mark of an undone riser fitting (`UndoneRiserMarks`) and sends `riserAttachRequested` when Redo brings the fitting back. Render only. b9-t06-check 44 passed (23 failed before). Open: F-B9-T06-1 (a guard in `useBuildingRisers.ts` onAttach when the fitting context is null). Accepted: Redo after a page or document switch stays unjoined (the T03 hint shows it).
 
 ### B9-T04 (Windows test script and records)
 
