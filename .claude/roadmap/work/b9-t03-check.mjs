@@ -163,6 +163,20 @@ async function solveFlow() {
   await idle(400);
 }
 const A = (dx, dy) => ({ x: anchor.x + dx, y: anchor.y + dy });
+// B9-T05: a start click of the Segment tool on the ring now joins the riser, so an unjoined network with its start on the ring
+// (an old drawing) is made with the scene API (setup only). S1 and the other real-click cases keep a start 25 screen px or more from the ring.
+async function plainSeg(a, b) {
+  await page.evaluate(([a, b]) => {
+    const s = window.__mepSketchScene;
+    const p = s.exportProject();
+    p.fittings = [...p.fittings, { id: 'fitting-80', pageIndex: 0, position: a, kind: 'junction' }, { id: 'fitting-81', pageIndex: 0, position: b, kind: 'junction' }];
+    p.segments = [...p.segments, { id: 'segment-80', pageIndex: 0, networkTypeId: 'supply-air', shape: 'round', diameter: 200, endpointA: { kind: 'fitting', fittingId: 'fitting-80' }, endpointB: { kind: 'fitting', fittingId: 'fitting-81' }, geometry: [a, b] }];
+    s.loadProjectFromJson(p);
+  }, [a, b]);
+  await idle(800);
+  await loadBuilding(t, BJ);
+  await switchTo(t, 'l1.pdf');
+}
 
 // ------------------------------------------------------------ S1: the path of the user: start next to the ring, end to the right
 await resetLevel1();
@@ -309,8 +323,8 @@ check((await hints(page, HINT_SEL)).length === 1, 'S5 the hint shows before any 
 
 // ------------------------------------------------------------ S7: a real start click by eye next to the ring at zoom 0.25
 await resetLevel1();
+await plainSeg(A(-25, 18), A(200, 18));
 await centerView(page, 420, 420, 0.25);
-await seg([A(-25, 18), A(200, 18)]);
 {
   const g = await lastSeg();
   await select(g.mid);
@@ -324,7 +338,8 @@ await seg([A(-25, 18), A(200, 18)]);
 const ON_HINT = `This network is not joined to riser ${NAME}. The end of this network lies on the ring. Drag this end a short way away from the ring. The hint then shows how to join it.`;
 for (const off of [0, 0.4]) {
   await resetLevel1();
-  await seg([A(off, 0), A(200, 0)]);
+  await plainSeg(A(off, 0), A(200, 0));
+  await centerView(page, 420, 420, ZOOM);
   const g = await lastSeg();
   const endFitting = () =>
     page.evaluate((id) => {

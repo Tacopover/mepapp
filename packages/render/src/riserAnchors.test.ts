@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Segment } from '@mepapp/core';
-import { anchorAtPoint, anchorRefusalText, decideAnchorEnd, visibleRiserAnchors, type RiserAnchor } from './riserAnchors.js';
+import { anchorAtPoint, anchorRefusalText, decideAnchorEnd, FITTING_ON_RING_PT, fittingOnRing, visibleRiserAnchors, type RiserAnchor } from './riserAnchors.js';
 
 function segment(id: string, networkTypeId: string): Segment {
   return { id, pageIndex: 0, networkTypeId } as Segment;
@@ -24,6 +24,23 @@ describe('riser anchors', () => {
 
   it('keeps the order of the anchors', () => {
     const result = visibleRiserAnchors([extract, supply], [segment('s1', 'supply'), segment('s2', 'extract')]);
+    expect(result).toEqual([extract, supply]);
+  });
+
+  it('shows the ring of alsoType when no segment has the type', () => {
+    expect(visibleRiserAnchors([supply], [], 'supply')).toEqual([supply]);
+  });
+
+  it('hides the ring when no segment has the type and alsoType is another type', () => {
+    expect(visibleRiserAnchors([supply], [], 'extract')).toEqual([]);
+  });
+
+  it('ignores alsoType when it is null', () => {
+    expect(visibleRiserAnchors([supply], [], null)).toEqual([]);
+  });
+
+  it('keeps the order when one anchor is shown by a segment and another by alsoType', () => {
+    const result = visibleRiserAnchors([extract, supply], [segment('s1', 'supply')], 'extract');
     expect(result).toEqual([extract, supply]);
   });
 
@@ -54,5 +71,29 @@ describe('riser anchors', () => {
 
   it('builds the exact refusal text', () => {
     expect(anchorRefusalText(supply, 'Extract air')).toBe('Supply air riser 1 takes only Supply air. This segment is Extract air.');
+  });
+
+  it('returns the nearest fitting of two on the ring', () => {
+    const near = { id: 'fitting-1', position: { x: 100.2, y: 100 } };
+    const nearest = { id: 'fitting-2', position: { x: 100, y: 100.1 } };
+    expect(fittingOnRing(supply, [near, nearest])).toBe(nearest);
+  });
+
+  it('counts a fitting exactly 0.5 pt from the ring centre', () => {
+    const fitting = { id: 'fitting-1', position: { x: 100.5, y: 100 } };
+    expect(fittingOnRing(supply, [fitting])).toBe(fitting);
+  });
+
+  it('does not count a fitting 0.51 pt from the ring centre', () => {
+    const fitting = { id: 'fitting-1', position: { x: 100.51, y: 100 } };
+    expect(fittingOnRing(supply, [fitting])).toBeNull();
+  });
+
+  it('returns null for an empty fitting list', () => {
+    expect(fittingOnRing(supply, [])).toBeNull();
+  });
+
+  it('keeps the 0.5 pt tolerance constant', () => {
+    expect(FITTING_ON_RING_PT).toBe(0.5);
   });
 });

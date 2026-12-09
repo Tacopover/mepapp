@@ -19,9 +19,13 @@ export type AnchorEndDecision =
   | { kind: 'join'; anchor: RiserAnchor }
   | { kind: 'blocked'; anchor: RiserAnchor; text: string };
 
-/** Anchors whose network type has at least one of the given segments (the caller passes the segments of the shown page). Keeps the order. */
-export function visibleRiserAnchors(anchors: readonly RiserAnchor[], segments: readonly Segment[]): RiserAnchor[] {
+/**
+ * Anchors whose network type has at least one of the given segments (the caller passes the segments of the shown page). Keeps the order.
+ * `alsoType` is the active network type while the Segment tool is active (D-B-159): a ring of that type shows on a page with no segment of the type yet.
+ */
+export function visibleRiserAnchors(anchors: readonly RiserAnchor[], segments: readonly Segment[], alsoType?: string | null): RiserAnchor[] {
   const typeIds = new Set(segments.map((s) => s.networkTypeId));
+  if (typeof alsoType === 'string') typeIds.add(alsoType);
   return anchors.filter((a) => typeIds.has(a.networkTypeId));
 }
 
@@ -33,6 +37,23 @@ export function anchorAtPoint(point: Vec2, anchors: readonly RiserAnchor[], radi
     const distance = Math.hypot(anchor.anchorPt.x - point.x, anchor.anchorPt.y - point.y);
     if (distance <= radius && distance < bestDistance) {
       best = anchor;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** A fitting this close (pt) to a ring centre counts as on the ring. Same tolerance as SketchScene.riserAnchorFittingId. */
+export const FITTING_ON_RING_PT = 0.5;
+
+/** The fitting of `fittings` nearest to the ring centre, when it lies within FITTING_ON_RING_PT (inclusive). Null otherwise. */
+export function fittingOnRing<T extends { position: Vec2 }>(anchor: RiserAnchor, fittings: readonly T[]): T | null {
+  let best: T | null = null;
+  let bestDistance = Infinity;
+  for (const fitting of fittings) {
+    const distance = Math.hypot(fitting.position.x - anchor.anchorPt.x, fitting.position.y - anchor.anchorPt.y);
+    if (distance <= FITTING_ON_RING_PT && distance < bestDistance) {
+      best = fitting;
       bestDistance = distance;
     }
   }

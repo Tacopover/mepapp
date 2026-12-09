@@ -17,7 +17,7 @@ import type { DrawingState } from '../document.js';
 import { createFittingCommand, createSegmentCommand, deleteSegmentCommand } from '../drawingCommands.js';
 import type { AlignmentGuide } from './alignmentGuides.js';
 import { resolveSnappedPoint } from './dragSnap.js';
-import { anchorAtPoint, decideAnchorEnd, type RiserAnchor } from '../riserAnchors.js';
+import { anchorAtPoint, type AnchorEndDecision, decideAnchorEnd, FITTING_ON_RING_PT, fittingOnRing, type RiserAnchor } from '../riserAnchors.js';
 import { networkTypeForSegmentFromFitting } from '../riserMarks.js';
 import type { Tool, ToolContext } from './types.js';
 
@@ -26,6 +26,10 @@ export interface DrawEndpointResolution {
   worldPosition: Vec2;
   /** Present when resolving this endpoint requires new state (a bare new fitting, or breaking an existing segment) — bundled into the draw's single undo step rather than applied on its own. */
   setupCommand?: Command<DrawingState>;
+  /** Set when this endpoint is on a free riser ring that the segment joins: riserAttachRequested is sent once the segment exists. */
+  joinAnchor?: RiserAnchor;
+  /** True once riserAttachRequested was sent for this endpoint (the F2 path), so the segment commit does not send it again. */
+  attachSent?: boolean;
 }
 
 /**
@@ -73,11 +77,13 @@ export class DrawSegmentTool implements Tool {
   }
 
   onPointerMoveIdle(ctx: ToolContext, event: FederatedPointerEvent, world: Vec2): void {
-    const { point, guides } = resolveSnappedPoint(world, { ctx, kind: 'draw-segment', anchor: this.pendingStart?.worldPosition, shiftKey: event.shiftKey });
+    const ringSnap = !this.ringSnapSuppressed(ctx, world);
+    const { point, guides } = resolveSnappedPoint(world, { ctx, kind: 'draw-segment', anchor: this.pendingStart?.worldPosition, shiftKey: event.shiftKey, ringSnap });
     if (this.pendingStart) this.pendingCursor = point;
     this.guides = guides;
-    const ring = this.pendingStart ? this.ringAt(ctx, point) : null;
-    const decision = ring ? decideAnchorEnd(ring, this.drawingNetworkTypeId(ctx), ctx.doc.networkTypes.find((t) => t.id === this.drawingNetworkTypeId(ctx))?.name ?? this.drawingNetworkTypeId(ctx)) : null;
+    const fittings = onPage(Object.values(ctx.doc.drawingHistory.getState().fittings), ctx.activePage());
+    const ring = ringSnap ? this.ringAt(ctx, point) : null;
+    const decision = ring ? this.ringDecision(ctx, ring, fittings) : null;
     ctx.setRiserAnchorRefusal(decision?.kind === 'blocked' ? { riserId: decision.anchor.riserId, text: decision.text } : null);
     ctx.redrawOverlay();
   }
@@ -115,10 +121,11 @@ export class DrawSegmentTool implements Tool {
     const segments = onPage(Object.values(state.segments), ctx.activePage());
     const fittings = onPage(Object.values(state.fittings), ctx.activePage());
 
-    const { point: snappedWorld } = resolveSnappedPoint(world, { ctx, kind: 'draw-segment', anchor: this.pendingStart?.worldPosition, shiftKey });
+    const ringSnap = !this.ringSnapSuppressed(ctx, world);
+    const { point: snappedWorld } = resolveSnappedPoint(world, { ctx, kind: 'draw-segment', anchor: this.pendingStart?.worldPosition, shiftKey, ringSnap });
     this.guides = [];
-    const ring = this.pendingStart ? this.ringAt(ctx, snappedWorld) : null;
-    const decision = ring ? decideAnchorEnd(ring, this.drawingNetworkTypeId(ctx), ctx.doc.networkTypes.find((t) => t.id === this.drawingNetworkTypeId(ctx))?.name ?? this.drawingNetworkTypeId(ctx)) : null;
+    const ring = ringSnap ? this.ringAt(ctx, snappedWorld) : null;
+    const decision = ring ? this.ringDecision(ctx, ring, fittings) : null;
     if (decision?.kind === 'blocked') {
       ctx.setRiserAnchorRefusal({ riserId: decision.anchor.riserId, text: decision.text });
       ctx.redrawOverlay();
@@ -132,27 +139,53 @@ export class DrawSegmentTool implements Tool {
         return;
       }
     }
-    const joinAnchor = decision?.kind === 'join' && !fittings.some((f) => Math.hypot(f.position.x - decision.anchor.anchorPt.x, f.position.y - decision.anchor.anchorPt.y) <= 0.5) ? decision.anchor : null;
+    const joinAnchor = decision?.kind === 'join' ? decision.anchor : null;
+    const ringFitting = joinAnchor ? fittingOnRing(joinAnchor, fittings) : null;
+    const start = this.pendingStart;
+    if (joinAnchor && start && start.point.kind === 'fitting' && Math.hypot(start.worldPosition.x - joinAnchor.anchorPt.x, start.worldPosition.y - joinAnchor.anchorPt.y) <= FITTING_ON_RING_PT) {
+      if (!start.attachSent) {
+        if (start.setupCommand) {
+          ctx.doc.drawingHistory.execute(start.setupCommand);
+          start.setupCommand = undefined;
+          ctx.syncDrawingLayer();
+          ctx.markDirty();
+        }
+        ctx.emit('riserAttachRequested', { riserId: joinAnchor.riserId, fittingId: start.point.fittingId, segmentId: null, anchorPt: { x: joinAnchor.anchorPt.x, y: joinAnchor.anchorPt.y } });
+        start.joinAnchor = joinAnchor;
+        start.attachSent = true;
+      }
+      ctx.setRiserAnchorRefusal(null);
+      ctx.redrawOverlay();
+      return;
+    }
     const target = joinAnchor
-      ? { kind: 'new-fitting' as const, worldPosition: { x: joinAnchor.anchorPt.x, y: joinAnchor.anchorPt.y } }
+      ? ringFitting
+        ? { kind: 'existing' as const, point: { kind: 'fitting' as const, fittingId: ringFitting.id }, worldPosition: { x: ringFitting.position.x, y: ringFitting.position.y } }
+        : { kind: 'new-fitting' as const, worldPosition: { x: joinAnchor.anchorPt.x, y: joinAnchor.anchorPt.y } }
       : resolveSegmentEndpoint(snappedWorld, stamps, fittings, segments, { radius: snapRadius });
-    const resolved = this.resolveDrawTarget(ctx, target);
+    const resolved: DrawEndpointResolution = { ...this.resolveDrawTarget(ctx, target), ...(joinAnchor ? { joinAnchor } : {}) };
 
-    if (!this.pendingStart) {
+    if (!start) {
       this.pendingStart = resolved;
       if (target.kind === 'existing') {
         this.inheritFrom(ctx, resolved.point);
       } else {
         this.startNetworkTypeId = null;
       }
+      if (joinAnchor) ctx.setRiserAnchorRefusal(null);
       ctx.activateRoutingTargetOf(resolved.point);
       ctx.redrawOverlay();
       return;
     }
 
-    const start = this.pendingStart;
+    if (this.isSameConnectionPoint(start.point, resolved.point)) {
+      ctx.setRiserAnchorRefusal(null);
+      ctx.redrawOverlay();
+      return;
+    }
+
     this.pendingStart = null;
-    const networkTypeId = this.drawingNetworkTypeId(ctx);
+    const networkTypeId = start.joinAnchor?.networkTypeId ?? this.drawingNetworkTypeId(ctx);
     ctx.adoptNetworkTypes([networkTypeId]);
 
     const newSegment: Segment = {
@@ -172,9 +205,12 @@ export class DrawSegmentTool implements Tool {
     subCommands.push(createSegmentCommand(newSegment));
 
     ctx.doc.drawingHistory.execute(new CompositeCommand('Draw segment', subCommands));
-    if (joinAnchor && resolved.point.kind === 'fitting') {
-      ctx.setRiserAnchorRefusal(null);
-      ctx.emit('riserAttachRequested', { riserId: joinAnchor.riserId, fittingId: resolved.point.fittingId, segmentId: newSegment.id, anchorPt: { x: joinAnchor.anchorPt.x, y: joinAnchor.anchorPt.y } });
+    if (start.joinAnchor || resolved.joinAnchor) ctx.setRiserAnchorRefusal(null);
+    if (start.joinAnchor && !start.attachSent && start.point.kind === 'fitting') {
+      ctx.emit('riserAttachRequested', { riserId: start.joinAnchor.riserId, fittingId: start.point.fittingId, segmentId: newSegment.id, anchorPt: { x: start.joinAnchor.anchorPt.x, y: start.joinAnchor.anchorPt.y } });
+    }
+    if (resolved.joinAnchor && resolved.point.kind === 'fitting') {
+      ctx.emit('riserAttachRequested', { riserId: resolved.joinAnchor.riserId, fittingId: resolved.point.fittingId, segmentId: newSegment.id, anchorPt: { x: resolved.joinAnchor.anchorPt.x, y: resolved.joinAnchor.anchorPt.y } });
     }
     this.pendingStart = this.chainContinuationFrom(resolved, state.stamps);
     if (!this.pendingStart) this.startNetworkTypeId = null;
@@ -199,12 +235,48 @@ export class DrawSegmentTool implements Tool {
   }
 
   private ringAt(ctx: ToolContext, point: Vec2): RiserAnchor | null {
-    return anchorAtPoint(point, ctx.getVisibleRiserAnchors(), 0.5);
+    return anchorAtPoint(point, ctx.getVisibleRiserAnchors(), FITTING_ON_RING_PT);
+  }
+
+  /** Whether the riser ring snap skips a click at `world`. Only a start click (no pending start) is affected: an existing fitting or port that is nearer to the click than the ring centre wins, unless it is the fitting on the ring. */
+  private ringSnapSuppressed(ctx: ToolContext, world: Vec2): boolean {
+    if (this.pendingStart) return false;
+    const ring = ctx.hitRiserAnchor(world);
+    if (!ring) return false;
+    const state = ctx.doc.drawingHistory.getState();
+    const stamps = onPage(Object.values(state.stamps), ctx.activePage());
+    const segments = onPage(Object.values(state.segments), ctx.activePage());
+    const fittings = onPage(Object.values(state.fittings), ctx.activePage());
+    const target = resolveSegmentEndpoint(world, stamps, fittings, segments, { radius: ctx.getSnapRadiusScreenPx() / ctx.getZoomScale() });
+    if (target.kind !== 'existing') return false;
+    if (target.point.kind === 'fitting' && fittingOnRing(ring, fittings)?.id === target.point.fittingId) return false;
+    return Math.hypot(target.worldPosition.x - world.x, target.worldPosition.y - world.y) < Math.hypot(ring.anchorPt.x - world.x, ring.anchorPt.y - world.y);
+  }
+
+  /** Whether two connection points are the same fitting, or the same port of the same stamp. */
+  private isSameConnectionPoint(a: ConnectionPoint, b: ConnectionPoint): boolean {
+    if (a.kind === 'fitting') return b.kind === 'fitting' && b.fittingId === a.fittingId;
+    return b.kind === 'port' && b.elementId === a.elementId && b.portId === a.portId;
+  }
+
+  /** The decision for a segment end on a riser ring. The segment type is the pending chain's type, or the type a fitting on the ring gives (see inheritFrom), or the active type. */
+  private ringDecision(ctx: ToolContext, ring: RiserAnchor, fittings: readonly Fitting[]): AnchorEndDecision {
+    const fittingOnThisRing = fittingOnRing(ring, fittings);
+    let typeId = ctx.getActiveNetworkTypeId();
+    if (this.pendingStart) {
+      typeId = this.drawingNetworkTypeId(ctx);
+    } else if (fittingOnThisRing) {
+      typeId = networkTypeForSegmentFromFitting(ctx.doc.drawingHistory.getState(), fittingOnThisRing.id, ctx.getRiserMarks(), ctx.getActiveNetworkTypeId());
+    }
+    const typeName = ctx.doc.networkTypes.find((t) => t.id === typeId)?.name ?? typeId;
+    return decideAnchorEnd(ring, typeId, typeName);
   }
 
   /** Whether a just-placed segment endpoint continues the chain: a bare fitting always continues; a stamp's port continues only for Equipment (a pass-through node), not Terminal (an end-use device that should end the run). The continuation never carries the endpoint's setupCommand — that already ran in the segment just committed, and running it again in the next segment's undo step would let that undo delete the shared fitting. */
   private chainContinuationFrom(resolved: DrawEndpointResolution, stamps: Record<string, PlacedStamp>): DrawEndpointResolution | null {
-    const continuation = { point: resolved.point, worldPosition: resolved.worldPosition };
+    const continuation: DrawEndpointResolution = resolved.joinAnchor
+      ? { point: resolved.point, worldPosition: resolved.worldPosition, joinAnchor: resolved.joinAnchor, attachSent: true }
+      : { point: resolved.point, worldPosition: resolved.worldPosition };
     if (resolved.point.kind === 'fitting') return continuation;
     const stamp = stamps[resolved.point.elementId];
     return stamp?.category === 'equipment' ? continuation : null;

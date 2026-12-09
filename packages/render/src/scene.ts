@@ -167,7 +167,8 @@ import { riserSolveOptionsFor } from './riserFlowInputs.js';
 import { applyNetworkTypePatch, type NetworkTypePatch } from './networkTypePatch.js';
 import { flowArrowEnds, segmentFlowSense } from './flowArrow.js';
 import { sameKeys, solvedDirectionInferredOf, solvedNoSourceOf, type SolvedNoSource } from './flowReadModel.js';
-import { anchorAtPoint, visibleRiserAnchors, type RiserAnchor } from './riserAnchors.js';
+import { anchorAtPoint, FITTING_ON_RING_PT, fittingOnRing, visibleRiserAnchors, type RiserAnchor } from './riserAnchors.js';
+import { layoutRiserTip } from './riserTipLayout.js';
 import { riserArrowShapes, riserArrowShaftPattern, RISER_ARROW_INFERRED_STYLE, RISER_ARROW_STYLE } from './riserArrowShapes.js';
 import { createFittingCommand } from './drawingCommands.js';
 import {
@@ -519,6 +520,8 @@ const RISER_MARK_COLOR = 0x7c4dff;
 const RISER_UNDECIDED_COLOR = 0xe69500;
 /** Red ring on a riser anchor that refused a segment end. */
 const RISER_ANCHOR_REFUSED_COLOR = 0xe53935;
+/** The tool rail (.mep-rail, 44 px + 2 px border) covers the left 46 px of the canvas; the refusal tip keeps 6 px clear of it. */
+const RISER_TIP_LEFT_INSET_PX = 52;
 
 /** A text on a white box, drawn on the overlay. The text origin is at (0, 0) of the container. */
 interface RiserBadge { container: Container; background: Graphics; text: Text }
@@ -622,8 +625,8 @@ interface SketchSceneEvents {
   documentsChanged: [DocumentSummary[]];
   /** A marked fitting was dropped by the select-tool drag (once, on mouse up) or moved by moveFittingTo without source 'riser-sync'. Points are pt of the shown page. */
   riserFittingMoved: [info: { fittingId: string; from: Vec2; to: Vec2 }];
-  /** A segment of the anchor's network type ended in the ring; a new fitting sits at anchorPt. */
-  riserAttachRequested: [info: { riserId: string; fittingId: string; segmentId: string; anchorPt: Vec2 }];
+  /** A segment of the anchor's network type started or ended in the ring, or the segment that starts on the fitting at the ring was clicked on the ring (then segmentId is null, no segment was made). The fitting is at anchorPt (a new one, or a plain one that was on the ring). */
+  riserAttachRequested: [info: { riserId: string; fittingId: string; segmentId: string | null; anchorPt: Vec2 }];
   /** Undo or redo changed a marked fitting (position changed, or the fitting is gone: then `to` is null). The UI decides whether to sync (D-B-56 A) or to show the conflict state. */
   riserFittingChanged: [info: { fittingId: string; from: Vec2 | null; to: Vec2 | null; cause: 'undo' | 'redo' }];
   /** A network type change touched a marked fitting's riser. Emitted after the change is committed. The UI shows which risers the change reaches. */
@@ -1068,22 +1071,20 @@ export class SketchScene {
       if (target.kind === 'break') {
         this.emitter.emit('canvasContextMenuRequested', screen, { insertFitting: { segmentId: target.original.id, breakPoint: target.breakPoint } });
       } else if (target.kind === 'existing') {
-        const menu: CanvasContextMenuTarget = {
-          drawFrom: { label: this.drawSegmentTool.drawFromMenuLabel(target.point, state), point: target.point, worldPosition: target.worldPosition },
-        };
-        if (target.point.kind === 'fitting' && this.canRemoveFitting(target.point.fittingId)) menu.removeFittingId = target.point.fittingId;
-        this.emitter.emit('canvasContextMenuRequested', screen, menu);
+        const fittingId = target.point.kind === 'fitting' ? target.point.fittingId : null;
+        const ring = fittingId !== null ? this.hitRiserAnchor(world) : null;
+        if (ring !== null && fittingOnRing(ring, onPage(Object.values(state.fittings), this.doc.pageIndex))?.id === fittingId) {
+          this.openRiserAnchorMenu(screen, ring);
+        } else {
+          const menu: CanvasContextMenuTarget = {
+            drawFrom: { label: this.drawSegmentTool.drawFromMenuLabel(target.point, state), point: target.point, worldPosition: target.worldPosition },
+          };
+          if (target.point.kind === 'fitting' && this.canRemoveFitting(target.point.fittingId)) menu.removeFittingId = target.point.fittingId;
+          this.emitter.emit('canvasContextMenuRequested', screen, menu);
+        }
       } else if (target.kind === 'new-fitting') {
         const ring = this.hitRiserAnchor(world);
-        if (ring) {
-          if (this.doc.selectedIds.size > 0) {
-            this.doc.selectedIds.clear();
-            this.emitter.emit('selectionChanged', this.getSelection());
-            this.syncDrawingLayer();
-          }
-          this.selectRiserAnchor(ring.riserId);
-          this.emitter.emit('canvasContextMenuRequested', screen, { riserAnchor: { riserId: ring.riserId, label: ring.label, anchorPt: { x: ring.anchorPt.x, y: ring.anchorPt.y } } });
-        }
+        if (ring) this.openRiserAnchorMenu(screen, ring);
       }
     });
     window.addEventListener('keydown', this.onKeyDown);
@@ -2696,6 +2697,7 @@ export class SketchScene {
     this.activeNetworkTypeId = type.id;
     this.emitter.emit('networkTypesChanged', this.doc.networkTypes);
     this.emitter.emit('activeNetworkTypeChanged', type.id);
+    this.redrawOverlay();
   }
 
   /** The type that the next drawn segment gets (setActiveNetworkType). */
@@ -3159,17 +3161,32 @@ export class SketchScene {
     return this.riserAnchors;
   }
 
-  /** The riser anchors whose network type has a segment on the shown page. */
+  /**
+   * The riser anchors whose network type has a segment on the shown page. While the Segment tool is active,
+   * the active network type also counts (D-B-159): its ring shows on a page with no segment of that type yet.
+   */
   getVisibleRiserAnchors(): RiserAnchor[] {
     if (this.riserAnchors.length === 0) return [];
     const state = this.doc.drawingHistory.getState();
-    return visibleRiserAnchors(this.riserAnchors, onPage(Object.values(state.segments), this.doc.pageIndex));
+    const alsoType = this.tool === 'draw-segment' ? this.activeNetworkTypeId : null;
+    return visibleRiserAnchors(this.riserAnchors, onPage(Object.values(state.segments), this.doc.pageIndex), alsoType);
   }
 
   /** The visible riser ring under the point (inside the ring disk plus 4 screen px), or null. */
   hitRiserAnchor(world: Vec2): RiserAnchor | null {
     const hitRadius = FITTING_MARKER_RADIUS_WORLD + 8 / this.world.scale.x + 4 / this.world.scale.x;
     return anchorAtPoint(world, this.getVisibleRiserAnchors(), hitRadius);
+  }
+
+  /** Opens the ring menu for one visible ring: clears the shape selection and selects the ring. */
+  private openRiserAnchorMenu(screen: Vec2, ring: RiserAnchor): void {
+    if (this.doc.selectedIds.size > 0) {
+      this.doc.selectedIds.clear();
+      this.emitter.emit('selectionChanged', this.getSelection());
+      this.syncDrawingLayer();
+    }
+    this.selectRiserAnchor(ring.riserId);
+    this.emitter.emit('canvasContextMenuRequested', screen, { riserAnchor: { riserId: ring.riserId, label: ring.label, anchorPt: { x: ring.anchorPt.x, y: ring.anchorPt.y } } });
   }
 
   /** Selects one visible ring (riserId) or clears the ring selection (null). Idempotent; redraws the overlay only on change. */
@@ -3186,7 +3203,7 @@ export class SketchScene {
   /** The id of the fitting at the ring when one exists on the shown page, else the id the next new fitting gets. */
   riserAnchorFittingId(anchor: RiserAnchor): string {
     const state = this.doc.drawingHistory.getState();
-    const existing = onPage(Object.values(state.fittings), this.doc.pageIndex).find((fitting) => Math.hypot(fitting.position.x - anchor.anchorPt.x, fitting.position.y - anchor.anchorPt.y) <= 0.5);
+    const existing = onPage(Object.values(state.fittings), this.doc.pageIndex).find((fitting) => Math.hypot(fitting.position.x - anchor.anchorPt.x, fitting.position.y - anchor.anchorPt.y) <= FITTING_ON_RING_PT);
     return existing ? existing.id : `fitting-${this.doc.nextFittingSeq}`;
   }
 
@@ -6359,9 +6376,26 @@ export class SketchScene {
       }
       const tip = this.riserAnchorTip;
       tip.text.text = refusal.text;
+      tip.text.style.wordWrap = true;
+      tip.text.style.wordWrapWidth = Math.max(120, Math.min(560, this.app.screen.width - RISER_TIP_LEFT_INSET_PX - 20));
+      tip.text.style.align = 'center';
       const tipPadding = 4;
-      drawRiserBadgeBox(tip.background, -tip.text.width / 2 - tipPadding, -tip.text.height - tipPadding, tip.text.width + 2 * tipPadding, tip.text.height + 2 * tipPadding, 0.92, RISER_ANCHOR_REFUSED_COLOR);
-      tip.container.position.set(refusedAnchor.anchorPt.x, refusedAnchor.anchorPt.y - (FITTING_MARKER_RADIUS_WORLD + 12 / this.world.scale.x));
+      const tipWidth = tip.text.width + 2 * tipPadding;
+      const tipHeight = tip.text.height + 2 * tipPadding;
+      const ringOnCanvas = this.world.toGlobal(refusedAnchor.anchorPt);
+      const layout = layoutRiserTip({
+        ringX: ringOnCanvas.x,
+        ringY: ringOnCanvas.y,
+        canvasWidth: this.app.screen.width,
+        tipWidth,
+        tipHeight,
+        gap: FITTING_MARKER_RADIUS_WORLD * this.world.scale.x + 12,
+        marginLeft: RISER_TIP_LEFT_INSET_PX,
+      });
+      const tipOffsetY = FITTING_MARKER_RADIUS_WORLD + 12 / this.world.scale.x;
+      tip.text.anchor.set(0.5, layout.below ? 0 : 1);
+      drawRiserBadgeBox(tip.background, -tip.text.width / 2 - tipPadding, layout.below ? -tipPadding : -tip.text.height - tipPadding, tipWidth, tipHeight, 0.92, RISER_ANCHOR_REFUSED_COLOR);
+      tip.container.position.set(refusedAnchor.anchorPt.x + layout.dx / this.world.scale.x, refusedAnchor.anchorPt.y + (layout.below ? tipOffsetY : -tipOffsetY));
       tip.container.scale.set(1 / this.world.scale.x);
       tip.container.visible = true;
     } else if (this.riserAnchorTip) {
